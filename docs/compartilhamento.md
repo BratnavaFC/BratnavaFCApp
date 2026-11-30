@@ -3,16 +3,18 @@
 ## Links
 
 Base: `SHARE_URL` (config/*.json) — o site do sistema no Cloudflare Pages.
-dev = `https://open-dev.patotasapp.com.br`, prod = `https://app-frontend-web.pages.dev` (vai virar
-`https://open.patotasapp.com.br`).
+dev = `https://open-dev.patotasapp.com.br`, prod = `https://open.patotasapp.com.br`.
 
 ### Domínios (DNS na HostGator, CNAMEs)
 
 | Subdomínio | Uso | Destino |
 |---|---|---|
-| `open-dev` / `open` | Links compartilhados | Cloudflare Pages `app-frontend-web` (`develop.` em dev) |
-| `app-dev` / `app` | Versão web do sistema | Mesmo projeto do Pages |
-| `api-dev` / `api` | API | Fly.io `development-env` / `production-env` (certificado em *Certificates*) |
+| `open-dev` / `open` | Links compartilhados | Cloudflare Pages `app-frontend-web-dev` (branch `develop`) / `app-frontend-web` (`main`) |
+| `app-dev` / `app` | Versão web do sistema | Mesmos projetos do Pages |
+| `api-dev` / `api` | API | Fly.io `development-env` / `production-env` (certificado em *Certificates*; o CNAME aponta para o alvo único que o Fly gera) |
+
+Com o DNS fora da Cloudflare, um domínio próprio no Pages sempre serve a *production branch* do
+projeto; por isso dev tem projeto próprio (`app-frontend-web-dev`, production branch `develop`).
 
 Os endereços antigos (`*.pages.dev`, `*.fly.dev`) continuam respondendo.
 

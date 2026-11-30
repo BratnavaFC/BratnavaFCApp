@@ -98,7 +98,7 @@ android {
             // ID final: br.com.patotasapp
             resValue("string", "app_name", "PatotasApp") 
             // Host dos links compartilhados (App Links). Igual a SHARE_URL em config/prod.json.
-            manifestPlaceholders["shareHost"] = "app-frontend-web.pages.dev"
+            manifestPlaceholders["shareHost"] = "open.patotasapp.com.br"
         }
     }
 

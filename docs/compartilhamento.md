@@ -3,7 +3,18 @@
 ## Links
 
 Base: `SHARE_URL` (config/*.json) — o site do sistema no Cloudflare Pages.
-dev = `https://develop.app-frontend-web.pages.dev`, prod = `https://app-frontend-web.pages.dev`.
+dev = `https://open-dev.patotasapp.com.br`, prod = `https://app-frontend-web.pages.dev` (vai virar
+`https://open.patotasapp.com.br`).
+
+### Domínios (DNS na HostGator, CNAMEs)
+
+| Subdomínio | Uso | Destino |
+|---|---|---|
+| `open-dev` / `open` | Links compartilhados | Cloudflare Pages `app-frontend-web` (`develop.` em dev) |
+| `app-dev` / `app` | Versão web do sistema | Mesmo projeto do Pages |
+| `api-dev` / `api` | API | Fly.io `development-env` / `production-env` (certificado em *Certificates*) |
+
+Os endereços antigos (`*.pages.dev`, `*.fly.dev`) continuam respondendo.
 
 | Conteúdo | Caminho | Quem vê |
 |---|---|---|
@@ -29,9 +40,8 @@ Os caminhos são os mesmos no site (`src/share/shareLinks.ts`) e no app (`lib/co
   e adicionar `applinks:app-frontend-web.pages.dev` em `ios/Runner/Runner.entitlements`. Não foi feito
   para não quebrar a assinatura do próximo build antes de a capability existir.
 - Sem o app (ou antes da verificação), o link abre o site, que mostra a mesma página.
-- Domínio próprio (opcional): `app.patotasapp.com.br` como CNAME para `app-frontend-web.pages.dev`
-  (DNS na HostGator + domínio personalizado no Pages). Ao trocar, mudar `SHARE_URL`, `shareHost` e o
-  `applinks:` do iOS.
+- Ao trocar o domínio de um ambiente, mudar juntos `SHARE_URL`, `shareHost` e o `applinks:` do iOS
+  (`applinks:open.patotasapp.com.br` em prod, `applinks:open-dev.patotasapp.com.br` em dev).
 
 ## No app
 

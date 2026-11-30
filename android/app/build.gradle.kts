@@ -91,7 +91,7 @@ android {
             applicationIdSuffix = ".dev" // ID final: br.com.patotasapp.dev
             resValue("string", "app_name", "PatotasApp Dev") 
             // Host dos links compartilhados (App Links). Igual a SHARE_URL em config/dev.json.
-            manifestPlaceholders["shareHost"] = "develop.app-frontend-web.pages.dev"
+            manifestPlaceholders["shareHost"] = "open-dev.patotasapp.com.br"
         }
         create("prod") {
             dimension = "env"

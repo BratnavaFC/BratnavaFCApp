@@ -4,8 +4,9 @@ import '../../../../shared/presentation/widgets/prototype_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/presentation/widgets/group_icon_renderer.dart';
 import '../../../auth/presentation/providers/account_store.dart';
+import '../../../championships/presentation/widgets/championship_live_game.dart';
 import '../../../group_settings/presentation/providers/group_settings_provider.dart';
-import '../../../replays/presentation/providers/replay_access_provider.dart';
+import '../../domain/goal_time.dart';
 import '../../domain/entities/match_models.dart';
 import '../providers/match_provider.dart';
 import '../widgets/goal_entry_row.dart';
@@ -18,7 +19,9 @@ class Step4JogoPage extends ConsumerStatefulWidget {
 }
 
 class _Step4State extends ConsumerState<Step4JogoPage> {
-  late int _goalMinute;
+  static const _defaultMatchMinutes = 60;
+
+  int _goalSeconds = 0;
   String? _scorerMpId;
   String? _assistMpId;
   bool _isOwnGoal = false;
@@ -28,8 +31,22 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _goalMinute = now.hour * 60 + now.minute;
+  }
+
+  int _currentElapsedSeconds([MatchState? match]) {
+    final MatchState current = match ?? ref.read(matchNotifierProvider);
+    var elapsed = current.gameClockElapsedSeconds;
+    final runningSince = current.gameClockRunningSinceUtc;
+    if (runningSince != null) {
+      elapsed += DateTime.now().difference(runningSince).inSeconds;
+    }
+    return elapsed.clamp(0, current.gameClockDurationSeconds);
+  }
+
+  int _currentGoalTime([MatchState? match]) {
+    final MatchState current = match ?? ref.read(matchNotifierProvider);
+    final start = current.actualStartTime ?? current.playedAt ?? DateTime.now();
+    return calculateGoalClockValue(start, _currentElapsedSeconds(current));
   }
 
   bool get _isAdmin {
@@ -39,10 +56,9 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
   }
 
   void _resetGoalForm() {
-    final now = DateTime.now();
     setState(() {
       _editingGoalId = null;
-      _goalMinute = now.hour * 60 + now.minute;
+      _goalSeconds = _currentGoalTime();
       _scorerMpId = null;
       _assistMpId = null;
       _isOwnGoal = false;
@@ -50,11 +66,11 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
   }
 
   void _editGoal(MatchGoal goal, List<MatchPlayerInfo> allPlayers) {
-    var minutes = 0;
+    var seconds = 0;
     if (goal.time != null) {
       final parts = goal.time!.split(':');
       if (parts.length >= 2) {
-        minutes =
+        seconds =
             (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
       }
     }
@@ -70,7 +86,7 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
             ?.matchPlayerId;
     setState(() {
       _editingGoalId = goal.goalId;
-      _goalMinute = minutes;
+      _goalSeconds = seconds;
       _scorerMpId = scorerMpId;
       _assistMpId = assistMpId;
       _isOwnGoal = goal.isOwnGoal;
@@ -101,21 +117,33 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
     await ref.read(matchNotifierProvider.notifier).endMatch();
   }
 
-  Future<void> _triggerReplay(String eventType) async {
-    if (_publishingReplayType != null) return;
+  Future<bool> _triggerReplay(
+    String eventType, {
+    bool showFeedback = true,
+  }) async {
+    if (_publishingReplayType != null) return false;
     setState(() => _publishingReplayType = eventType);
     try {
-      await ref.read(matchNotifierProvider.notifier).publishEvent(eventType);
-      if (mounted) {
+      final published = await ref
+          .read(matchNotifierProvider.notifier)
+          .publishEvent(eventType);
+      if (mounted && showFeedback) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(eventType == 'Jogada'
-                ? 'Evento registrado com sucesso.'
-                : 'Gol registrado com sucesso.'),
+            content: Text(
+              published
+                  ? eventType == 'Jogada'
+                      ? 'Jogada registrada. Pronto para a próxima.'
+                      : 'Gol registrado. Pronto para o próximo.'
+                  : 'Não foi possível registrar o lance. Tente novamente.',
+            ),
           ),
         );
       }
-      await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (published) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      return published;
     } finally {
       if (mounted) {
         setState(() => _publishingReplayType = null);
@@ -123,39 +151,39 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
     }
   }
 
-  Future<void> _saveGoal(List<MatchPlayerInfo> players) async {
-    if (_scorerMpId == null) return;
+  Future<bool> _saveGoal(List<MatchPlayerInfo> players) async {
+    if (_scorerMpId == null) return false;
     final scorer =
         players.where((p) => p.matchPlayerId == _scorerMpId).firstOrNull;
-    if (scorer == null) return;
+    if (scorer == null) return false;
     final assist = _assistMpId != null
         ? players.where((p) => p.matchPlayerId == _assistMpId).firstOrNull
         : null;
     final timeStr =
-        '${(_goalMinute ~/ 60).toString().padLeft(2, '0')}:${(_goalMinute % 60).toString().padLeft(2, '0')}';
+        '${(_goalSeconds ~/ 60).toString().padLeft(2, '0')}:${(_goalSeconds % 60).toString().padLeft(2, '0')}';
 
-    if (_editingGoalId != null) {
-      await ref.read(matchNotifierProvider.notifier).updateGoal(
-            goalId: _editingGoalId!,
-            scorerPlayerId: scorer.playerId,
-            assistPlayerId: assist?.playerId,
-            time: timeStr,
-            isOwnGoal: _isOwnGoal,
-          );
-    } else {
-      await ref.read(matchNotifierProvider.notifier).addGoal(
-            scorerPlayerId: scorer.playerId,
-            assistPlayerId: assist?.playerId,
-            time: timeStr,
-            isOwnGoal: _isOwnGoal,
-          );
-    }
-    _resetGoalForm();
+    final saved = _editingGoalId != null
+        ? await ref.read(matchNotifierProvider.notifier).updateGoal(
+              goalId: _editingGoalId!,
+              scorerPlayerId: scorer.playerId,
+              assistPlayerId: assist?.playerId,
+              time: timeStr,
+              isOwnGoal: _isOwnGoal,
+            )
+        : await ref.read(matchNotifierProvider.notifier).addGoal(
+              scorerPlayerId: scorer.playerId,
+              assistPlayerId: assist?.playerId,
+              time: timeStr,
+              isOwnGoal: _isOwnGoal,
+            );
+    if (saved) _resetGoalForm();
+    return saved;
   }
 
   Future<void> _openQuickGoalSheet(
     List<MatchPlayerInfo> players, {
     MatchGoal? editingGoal,
+    int? creditedTeam,
   }) async {
     if (editingGoal == null) {
       _resetGoalForm();
@@ -171,24 +199,38 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
       backgroundColor: AppColors.transparent,
       builder: (context) => _QuickGoalSheet(
         players: players,
-        initialMinute: _goalMinute,
+        initialSeconds: _goalSeconds,
+        currentGoalTime: _currentGoalTime,
         initialScorerMpId: _scorerMpId,
         initialAssistMpId: _assistMpId,
         initialOwnGoal: _isOwnGoal,
         editing: editingGoal != null,
+        creditedTeam: creditedTeam,
         teamAName: match.teamAColor?.name ?? 'Time A',
         teamBName: match.teamBColor?.name ?? 'Time B',
         teamAColor: match.teamAColor?.color ?? AppColors.infoLight,
         teamBColor: match.teamBColor?.color ?? AppColors.rose500,
-        onSave: (scorer, assist, minute, isOwnGoal) async {
+        onSave: (scorer, assist, seconds, isOwnGoal) async {
           setState(() {
             _scorerMpId = scorer.matchPlayerId;
             _assistMpId = assist?.matchPlayerId;
-            _goalMinute = minute;
+            _goalSeconds = seconds;
             _isOwnGoal = isOwnGoal;
           });
-          await _saveGoal(players);
+          final saved = await _saveGoal(players);
+          if (saved && editingGoal == null && creditedTeam != null) {
+            // O gol detalhado já altera o placar. Publica apenas o evento
+            // genérico para o replay, evitando somar o mesmo gol duas vezes.
+            await _triggerReplay('Gol', showFeedback: false);
+          }
+          return saved;
         },
+        onSkipScorer: creditedTeam == null
+            ? null
+            : () => _triggerReplay(
+                  creditedTeam == 1 ? 'GolTimeA' : 'GolTimeB',
+                  showFeedback: false,
+                ),
       ),
     );
   }
@@ -198,7 +240,6 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
     final s = ref.watch(matchNotifierProvider);
     final acc = ref.watch(accountStoreProvider).activeAccount;
     final gid = acc?.activeGroupId ?? '';
-    final canSeeReplays = ref.watch(activeGroupReplayUiProvider);
     final icons =
         GroupIcons.from(ref.watch(groupSettingsProvider(gid)).valueOrNull);
 
@@ -226,23 +267,70 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _LiveStatusCard(
-                        admin: _isAdmin,
+                      LiveScoreBoard(
+                        liveLabel: 'Partida em andamento',
+                        teamAName: s.teamAColor?.name ?? 'Time A',
+                        teamBName: s.teamBColor?.name ?? 'Time B',
+                        teamAColor: s.teamAColor?.color ?? AppColors.emerald700,
+                        teamBColor: s.teamBColor?.color ?? AppColors.rose500,
                         teamAGoals: s.teamAGoals ?? 0,
                         teamBGoals: s.teamBGoals ?? 0,
-                        onRefresh: () =>
-                            ref.read(matchNotifierProvider.notifier).refresh(),
                       ),
-                      const SizedBox(height: 16),
-                      if (canSeeReplays) ...[
-                        _ReplaySection(
+                      const SizedBox(height: 12),
+                      LiveGameClockCard(
+                        gameId: 'match:${s.matchId ?? 'current'}',
+                        defaultMinutes: _defaultMatchMinutes,
+                        canControl: _isAdmin,
+                        clock: ChampionshipGameClock(
+                          totalSeconds: s.gameClockDurationSeconds,
+                          elapsedBefore:
+                              Duration(seconds: s.gameClockElapsedSeconds),
+                          runningSince: s.gameClockRunningSinceUtc,
+                        ),
+                        onPlay: s.mutating
+                            ? null
+                            : () => ref
+                                .read(matchNotifierProvider.notifier)
+                                .updateGameClock('play'),
+                        onPause: s.mutating
+                            ? null
+                            : () => ref
+                                .read(matchNotifierProvider.notifier)
+                                .updateGameClock('pause'),
+                        onReset: s.mutating
+                            ? null
+                            : () => ref
+                                .read(matchNotifierProvider.notifier)
+                                .updateGameClock('reset'),
+                        onSet: (duration, elapsed) => ref
+                            .read(matchNotifierProvider.notifier)
+                            .updateGameClock(
+                              'set',
+                              durationSeconds: duration,
+                              elapsedSeconds: elapsed,
+                            )
+                            .then((_) {}),
+                      ),
+                      if (_isAdmin) ...[
+                        const SizedBox(height: 12),
+                        _LiveActionsPanel(
                           publishingType: _publishingReplayType,
                           teamAName: s.teamAColor?.name ?? 'Time A',
                           teamBName: s.teamBColor?.name ?? 'Time B',
                           teamAColor: s.teamAColor?.color,
                           teamBColor: s.teamBColor?.color,
-                          onGolA: () => _triggerReplay('GolTimeA'),
-                          onGolB: () => _triggerReplay('GolTimeB'),
+                          onGolA: s.mutating
+                              ? null
+                              : () => _openQuickGoalSheet(
+                                    allPlayers,
+                                    creditedTeam: 1,
+                                  ),
+                          onGolB: s.mutating
+                              ? null
+                              : () => _openQuickGoalSheet(
+                                    allPlayers,
+                                    creditedTeam: 2,
+                                  ),
                           onJogada: () => _triggerReplay('Jogada'),
                         ),
                         const SizedBox(height: 16),
@@ -250,7 +338,7 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
                       // Gols ao vivo: aparece sempre, mesmo vazio, para quem
                       // registra saber onde conferir e corrigir cada gol.
                       PrototypeSectionTitle(
-                        title: 'Gols da partida',
+                        title: 'Gols identificados',
                         count: '${s.goals.length}',
                       ),
                       const SizedBox(height: 8),
@@ -259,7 +347,7 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           child: Text(
                             _isAdmin
-                                ? 'Nenhum gol registrado ainda. Toque na bola para registrar.'
+                                ? 'Nenhum gol com autor informado. Se você pular o autor, o gol aparecerá somente no placar.'
                                 : 'Nenhum gol registrado ainda.',
                             style: const TextStyle(
                                 fontSize: 13, color: AppColors.slate500),
@@ -291,27 +379,11 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 80),
+                      const SizedBox(height: 20),
                     ],
                   ),
                 ),
               ),
-              if (_isAdmin)
-                Positioned(
-                  right: 20,
-                  bottom: 20,
-                  child: FloatingActionButton(
-                    heroTag: 'quick-goal',
-                    tooltip: 'Registrar gol',
-                    backgroundColor: AppColors.onDark,
-                    foregroundColor: AppColors.infoLight,
-                    elevation: 5,
-                    onPressed: s.mutating
-                        ? null
-                        : () => _openQuickGoalSheet(allPlayers),
-                    child: const Icon(Icons.sports_soccer_rounded, size: 30),
-                  ),
-                ),
             ],
           ),
         ),
@@ -369,139 +441,42 @@ List<MatchPlayerInfo> _playersForTeam({
       .toList();
 }
 
-class _LiveStatusCard extends StatelessWidget {
-  final bool admin;
-  final int teamAGoals;
-  final int teamBGoals;
-  final Future<void> Function() onRefresh;
-
-  const _LiveStatusCard({
-    required this.admin,
-    required this.teamAGoals,
-    required this.teamBGoals,
-    required this.onRefresh,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 1,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Column(
-        children: [
-          Container(height: 4, color: AppColors.emerald500),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                      shape: BoxShape.circle, color: AppColors.emerald50),
-                  child: _PulsingDot(),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Em Jogo',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.slate900),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        admin
-                            ? 'Partida em andamento.'
-                            : 'Partida em andamento (visualização).',
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.slate500),
-                      ),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    const Text(
-                      'PLACAR',
-                      style: TextStyle(
-                        color: AppColors.slate500,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: .7,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$teamAGoals × $teamBGoals',
-                      style: const TextStyle(
-                        color: AppColors.slate900,
-                        fontSize: 21,
-                        height: 1,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-                if (admin) const SizedBox(width: 12),
-                if (admin)
-                  OutlinedButton.icon(
-                    onPressed: onRefresh,
-                    icon: const Icon(Icons.refresh_rounded, size: 14),
-                    label: const Text('Recarregar'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
-                      textStyle: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _QuickGoalSheet extends StatefulWidget {
   final List<MatchPlayerInfo> players;
-  final int initialMinute;
+  final int initialSeconds;
+  final int Function() currentGoalTime;
   final String? initialScorerMpId;
   final String? initialAssistMpId;
   final bool initialOwnGoal;
   final bool editing;
+  final int? creditedTeam;
   final String teamAName;
   final String teamBName;
   final Color teamAColor;
   final Color teamBColor;
-  final Future<void> Function(
+  final Future<bool> Function(
     MatchPlayerInfo scorer,
     MatchPlayerInfo? assist,
     int minute,
     bool isOwnGoal,
   ) onSave;
+  final Future<bool> Function()? onSkipScorer;
 
   const _QuickGoalSheet({
     required this.players,
-    required this.initialMinute,
+    required this.initialSeconds,
+    required this.currentGoalTime,
     required this.initialScorerMpId,
     required this.initialAssistMpId,
     required this.initialOwnGoal,
     required this.editing,
+    required this.creditedTeam,
     required this.teamAName,
     required this.teamBName,
     required this.teamAColor,
     required this.teamBColor,
     required this.onSave,
+    required this.onSkipScorer,
   });
 
   @override
@@ -509,7 +484,6 @@ class _QuickGoalSheet extends StatefulWidget {
 }
 
 class _QuickGoalSheetState extends State<_QuickGoalSheet> {
-  late final TextEditingController _timeController;
   late String? _scorerMpId;
   late String? _assistMpId;
   late bool _isOwnGoal;
@@ -519,37 +493,10 @@ class _QuickGoalSheetState extends State<_QuickGoalSheet> {
   @override
   void initState() {
     super.initState();
-    _timeController =
-        TextEditingController(text: _formatTime(widget.initialMinute));
     _scorerMpId = widget.initialScorerMpId;
     _assistMpId = widget.initialAssistMpId;
     _isOwnGoal = widget.initialOwnGoal;
     _choosingAssist = _scorerMpId != null;
-  }
-
-  @override
-  void dispose() {
-    _timeController.dispose();
-    super.dispose();
-  }
-
-  String _formatTime(int minute) =>
-      '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}';
-
-  int? get _parsedTime {
-    final parts = _timeController.text.trim().split(':');
-    if (parts.length != 2) return null;
-    final hour = int.tryParse(parts[0]);
-    final minute = int.tryParse(parts[1]);
-    if (hour == null ||
-        minute == null ||
-        hour < 0 ||
-        hour > 23 ||
-        minute < 0 ||
-        minute > 59) {
-      return null;
-    }
-    return hour * 60 + minute;
   }
 
   MatchPlayerInfo? get _scorer => widget.players
@@ -569,6 +516,18 @@ class _QuickGoalSheetState extends State<_QuickGoalSheet> {
         .toList();
   }
 
+  int? get _scorerTeam {
+    final creditedTeam = widget.creditedTeam;
+    if (creditedTeam == null) return null;
+    return _isOwnGoal ? (creditedTeam == 1 ? 2 : 1) : creditedTeam;
+  }
+
+  List<MatchPlayerInfo> get _scorerPlayers {
+    final team = _scorerTeam;
+    if (team == null) return widget.players;
+    return widget.players.where((player) => player.team == team).toList();
+  }
+
   Color _teamColor(int team) =>
       team == 1 ? widget.teamAColor : widget.teamBColor;
 
@@ -584,19 +543,65 @@ class _QuickGoalSheetState extends State<_QuickGoalSheet> {
 
   Future<void> _save([MatchPlayerInfo? assist]) async {
     final scorer = _scorer;
-    final time = _parsedTime;
-    if (scorer == null || time == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Informe uma hora válida no formato HH:mm.')),
-      );
-      return;
-    }
+    if (scorer == null) return;
+    final selectedAssist = assist ??
+        widget.players
+            .where((player) => player.matchPlayerId == _assistMpId)
+            .firstOrNull;
+    final time =
+        widget.editing ? widget.initialSeconds : widget.currentGoalTime();
 
     setState(() => _saving = true);
     try {
-      await widget.onSave(scorer, assist, time, _isOwnGoal);
-      if (mounted) Navigator.of(context).pop();
+      final saved =
+          await widget.onSave(scorer, selectedAssist, time, _isOwnGoal);
+      if (!mounted) return;
+      if (!saved) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível registrar o gol. Tente novamente.'),
+          ),
+        );
+        return;
+      }
+      if (widget.editing || widget.creditedTeam != null) {
+        Navigator.of(context).pop();
+        return;
+      }
+
+      setState(() {
+        _scorerMpId = null;
+        _assistMpId = null;
+        _isOwnGoal = false;
+        _choosingAssist = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gol registrado. Pronto para o próximo.'),
+          duration: Duration(milliseconds: 1200),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _skipScorer() async {
+    final onSkipScorer = widget.onSkipScorer;
+    if (onSkipScorer == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final saved = await onSkipScorer();
+      if (!mounted) return;
+      if (saved) {
+        Navigator.of(context).pop();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível registrar o gol. Tente novamente.'),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -606,14 +611,16 @@ class _QuickGoalSheetState extends State<_QuickGoalSheet> {
   Widget build(BuildContext context) {
     final scorer = _scorer;
     final screenHeight = MediaQuery.sizeOf(context).height;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
     return SafeArea(
       top: false,
       child: Container(
         constraints: BoxConstraints(maxHeight: screenHeight * .82),
-        decoration: const BoxDecoration(
-          color: AppColors.lightSubtle,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
@@ -625,7 +632,7 @@ class _QuickGoalSheetState extends State<_QuickGoalSheet> {
                   width: 42,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.slate300,
+                    color: colors.outlineVariant,
                     borderRadius: BorderRadius.circular(20),
                   ),
                 ),
@@ -633,51 +640,32 @@ class _QuickGoalSheetState extends State<_QuickGoalSheet> {
               const SizedBox(height: 18),
               Row(
                 children: [
-                  Icon(
-                    _choosingAssist
-                        ? Icons.assistant_rounded
-                        : Icons.sports_soccer_rounded,
-                    color: AppColors.infoLight,
-                  ),
+                  Icon(Icons.sports_soccer_rounded, color: colors.primary),
                   const SizedBox(width: 9),
                   Expanded(
                     child: Text(
-                      _choosingAssist
-                          ? (_isOwnGoal
-                              ? 'Quem ocasionou o gol contra?'
-                              : 'Quem deu a assistência?')
-                          : 'Quem marcou o gol?',
-                      style: const TextStyle(
-                        color: AppColors.darkSubtle,
+                      widget.creditedTeam == null
+                          ? 'Quem marcou o gol?'
+                          : _isOwnGoal
+                              ? 'Quem marcou contra?'
+                              : 'Gol do ${_teamName(widget.creditedTeam!)}',
+                      style: TextStyle(
+                        color: colors.onSurface,
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
-                  if (_choosingAssist)
-                    IconButton(
-                      tooltip: 'Trocar artilheiro',
-                      onPressed: _saving
-                          ? null
-                          : () => setState(() {
-                                _choosingAssist = false;
-                                _scorerMpId = null;
-                                _assistMpId = null;
-                              }),
-                      icon: const Icon(Icons.arrow_back_rounded),
-                    ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
                 widget.editing
-                    ? 'Edite o lance e confirme.'
-                    : 'Toque uma vez para registrar o lance.',
-                style: const TextStyle(color: AppColors.slate500, fontSize: 13),
+                    ? 'Edite o autor ou a assistência e salve.'
+                    : 'Selecione o autor e, se houver, a assistência. Nada é salvo antes da confirmação.',
+                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
               ),
               const SizedBox(height: 18),
-              _ClockField(controller: _timeController, enabled: !_saving),
-              const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerLeft,
                 child: FilterChip(
@@ -687,101 +675,115 @@ class _QuickGoalSheetState extends State<_QuickGoalSheet> {
                       ? null
                       : (value) => setState(() {
                             _isOwnGoal = value;
+                            _scorerMpId = null;
                             _assistMpId = null;
+                            _choosingAssist = false;
                           }),
                   selectedColor: AppColors.rose500.withValues(alpha: .15),
                   checkmarkColor: AppColors.rose500,
                 ),
               ),
               const SizedBox(height: 10),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                child: _choosingAssist && scorer != null
-                    ? _AssistPicker(
-                        key: const ValueKey('assist-picker'),
-                        scorer: scorer,
-                        players: _assistPlayers,
-                        color: _teamColor(
-                          _isOwnGoal ? (scorer.team == 1 ? 2 : 1) : scorer.team,
-                        ),
-                        teamName: _teamName(
-                          _isOwnGoal ? (scorer.team == 1 ? 2 : 1) : scorer.team,
-                        ),
-                        isOwnGoal: _isOwnGoal,
-                        saving: _saving,
-                        selectedAssistMpId: _assistMpId,
-                        onSelect: (player) {
-                          setState(() => _assistMpId = player.matchPlayerId);
-                          _save(player);
-                        },
-                        onSkip: () => _save(),
-                      )
-                    : _ScorerPicker(
-                        key: const ValueKey('scorer-picker'),
-                        teamA: widget.players
-                            .where((player) => player.team == 1)
-                            .toList(),
-                        teamB: widget.players
-                            .where((player) => player.team == 2)
-                            .toList(),
-                        teamAName: widget.teamAName,
-                        teamBName: widget.teamBName,
-                        teamAColor: widget.teamAColor,
-                        teamBColor: widget.teamBColor,
-                        selectedScorerMpId: _scorerMpId,
-                        disabled: _saving,
-                        onSelect: _selectScorer,
-                      ),
+              if (_choosingAssist && scorer != null)
+                _AssistPicker(
+                  scorer: scorer,
+                  players: _assistPlayers,
+                  scorerColor: _teamColor(scorer.team),
+                  assistColor: _teamColor(
+                    _isOwnGoal ? (scorer.team == 1 ? 2 : 1) : scorer.team,
+                  ),
+                  teamName: _teamName(
+                    _isOwnGoal ? (scorer.team == 1 ? 2 : 1) : scorer.team,
+                  ),
+                  isOwnGoal: _isOwnGoal,
+                  saving: _saving,
+                  selectedAssistMpId: _assistMpId,
+                  onSelect: (player) => setState(() {
+                    _assistMpId = _assistMpId == player.matchPlayerId
+                        ? null
+                        : player.matchPlayerId;
+                  }),
+                )
+              else if (widget.creditedTeam != null)
+                _SingleTeamGoalPicker(
+                  title: _teamName(_scorerTeam!),
+                  color: _teamColor(_scorerTeam!),
+                  players: _scorerPlayers,
+                  selectedScorerMpId: _scorerMpId,
+                  disabled: _saving,
+                  isOwnGoal: _isOwnGoal,
+                  onSelect: _selectScorer,
+                )
+              else
+                _ScorerPicker(
+                  teamA: widget.players
+                      .where((player) => player.team == 1)
+                      .toList(),
+                  teamB: widget.players
+                      .where((player) => player.team == 2)
+                      .toList(),
+                  teamAName: widget.teamAName,
+                  teamBName: widget.teamBName,
+                  teamAColor: widget.teamAColor,
+                  teamBColor: widget.teamBColor,
+                  selectedScorerMpId: _scorerMpId,
+                  disabled: _saving,
+                  onSelect: _selectScorer,
+                ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: _saving
+                        ? null
+                        : () => setState(() {
+                              _scorerMpId = null;
+                              _assistMpId = null;
+                              _isOwnGoal = false;
+                              _choosingAssist = false;
+                            }),
+                    child: const Text('Limpar'),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed:
+                        _saving ? null : () => Navigator.of(context).pop(),
+                    child: const Text('Cancelar'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: _saving ||
+                            (scorer == null && widget.onSkipScorer == null)
+                        ? null
+                        : () => scorer == null ? _skipScorer() : _save(),
+                    icon: _saving
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.onDark,
+                            ),
+                          )
+                        : const Icon(Icons.check_rounded),
+                    label: const Text('Salvar'),
+                  ),
+                ],
               ),
+              if (scorer == null && widget.onSkipScorer != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Sem jogador selecionado, o gol será salvo apenas no placar.',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ClockField extends StatelessWidget {
-  final TextEditingController controller;
-  final bool enabled;
-
-  const _ClockField({required this.controller, required this.enabled});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(Icons.schedule_rounded, color: AppColors.slate500, size: 20),
-        const SizedBox(width: 8),
-        const Text('Hora do gol',
-            style: TextStyle(
-                color: AppColors.slate600, fontWeight: FontWeight.w700)),
-        const Spacer(),
-        SizedBox(
-          width: 88,
-          child: TextField(
-            controller: controller,
-            enabled: enabled,
-            keyboardType: TextInputType.datetime,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontWeight: FontWeight.w800,
-              color: AppColors.slate900,
-            ),
-            cursorColor: AppColors.slate900,
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: 'HH:mm',
-              filled: true,
-              fillColor: AppColors.onDark,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: AppColors.slate200),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -798,7 +800,6 @@ class _ScorerPicker extends StatelessWidget {
   final ValueChanged<MatchPlayerInfo> onSelect;
 
   const _ScorerPicker({
-    super.key,
     required this.teamA,
     required this.teamB,
     required this.teamAName,
@@ -832,6 +833,43 @@ class _ScorerPicker extends StatelessWidget {
                 selectedId: selectedScorerMpId,
                 disabled: disabled,
                 onSelect: onSelect)),
+      ],
+    );
+  }
+}
+
+class _SingleTeamGoalPicker extends StatelessWidget {
+  final String title;
+  final Color color;
+  final List<MatchPlayerInfo> players;
+  final String? selectedScorerMpId;
+  final bool disabled;
+  final bool isOwnGoal;
+  final ValueChanged<MatchPlayerInfo> onSelect;
+
+  const _SingleTeamGoalPicker({
+    required this.title,
+    required this.color,
+    required this.players,
+    required this.selectedScorerMpId,
+    required this.disabled,
+    required this.isOwnGoal,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TeamGoalPicker(
+          title: isOwnGoal ? '$title - gol contra' : title,
+          color: color,
+          players: players,
+          selectedId: selectedScorerMpId,
+          disabled: disabled,
+          onSelect: onSelect,
+        ),
       ],
     );
   }
@@ -880,25 +918,24 @@ class _TeamGoalPicker extends StatelessWidget {
 class _AssistPicker extends StatelessWidget {
   final MatchPlayerInfo scorer;
   final List<MatchPlayerInfo> players;
-  final Color color;
+  final Color scorerColor;
+  final Color assistColor;
   final String teamName;
   final bool isOwnGoal;
   final bool saving;
   final String? selectedAssistMpId;
   final ValueChanged<MatchPlayerInfo> onSelect;
-  final VoidCallback onSkip;
 
   const _AssistPicker({
-    super.key,
     required this.scorer,
     required this.players,
-    required this.color,
+    required this.scorerColor,
+    required this.assistColor,
     required this.teamName,
     required this.isOwnGoal,
     required this.saving,
     required this.selectedAssistMpId,
     required this.onSelect,
-    required this.onSkip,
   });
 
   @override
@@ -907,11 +944,28 @@ class _AssistPicker extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
+          'Autor do gol',
+          style: TextStyle(
+            color: scorerColor,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _GoalPlayerButton(
+          player: scorer,
+          color: scorerColor,
+          selected: true,
+          disabled: true,
+          onTap: () {},
+        ),
+        const SizedBox(height: 6),
+        Text(
           isOwnGoal
-              ? 'Jogadores do $teamName que ocasionaram o lance'
-              : 'Jogadores do $teamName',
-          style: const TextStyle(
-            color: AppColors.slate500,
+              ? 'Participação no lance (opcional) · $teamName'
+              : 'Assistência (opcional) · $teamName',
+          style: TextStyle(
+            color: assistColor,
             fontSize: 12,
             fontWeight: FontWeight.w700,
           ),
@@ -923,24 +977,12 @@ class _AssistPicker extends StatelessWidget {
           children: players
               .map((player) => _GoalPlayerButton(
                   player: player,
-                  color: color,
+                  color: assistColor,
                   selected: player.matchPlayerId == selectedAssistMpId,
                   disabled: saving,
                   compact: true,
                   onTap: () => onSelect(player)))
               .toList(),
-        ),
-        const SizedBox(height: 14),
-        OutlinedButton.icon(
-          onPressed: saving ? null : onSkip,
-          icon: saving
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.remove_circle_outline_rounded),
-          label: Text(isOwnGoal ? 'Nenhum jogador' : 'Sem assistência'),
-          style:
-              OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
         ),
       ],
     );
@@ -966,10 +1008,13 @@ class _GoalPlayerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.only(bottom: compact ? 0 : 8),
       child: Material(
-        color: selected ? color.withValues(alpha: .14) : AppColors.onDark,
+        color: selected
+            ? color.withValues(alpha: .16)
+            : colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           onTap: disabled ? null : onTap,
@@ -979,7 +1024,9 @@ class _GoalPlayerButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: selected ? color : AppColors.slate200),
+              border: Border.all(
+                color: selected ? color : colors.outlineVariant,
+              ),
             ),
             child: Row(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
@@ -990,8 +1037,10 @@ class _GoalPlayerButton extends StatelessWidget {
                     child: Text(player.playerName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13))),
+                        style: TextStyle(
+                            color: colors.onSurface,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5))),
               ],
             ),
           ),
@@ -1001,17 +1050,17 @@ class _GoalPlayerButton extends StatelessWidget {
   }
 }
 
-class _ReplaySection extends StatelessWidget {
+class _LiveActionsPanel extends StatelessWidget {
   final String? publishingType;
   final String teamAName;
   final String teamBName;
   final Color? teamAColor;
   final Color? teamBColor;
-  final VoidCallback onGolA;
-  final VoidCallback onGolB;
+  final VoidCallback? onGolA;
+  final VoidCallback? onGolB;
   final VoidCallback onJogada;
 
-  const _ReplaySection({
+  const _LiveActionsPanel({
     required this.publishingType,
     required this.teamAName,
     required this.teamBName,
@@ -1025,64 +1074,82 @@ class _ReplaySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disabled = publishingType != null;
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    final theme = Theme.of(context);
+    return PrototypeCard(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+        padding: const EdgeInsets.all(2),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'REPLAY',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-                color: AppColors.slate500,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Column(
+            Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _ReplayButton(
-                        label: 'Gol $teamAName',
-                        color: teamAColor ?? AppColors.emerald700,
-                        loading: publishingType == 'GolTimeA',
-                        disabled: disabled,
-                        icon: Icons.emoji_events_outlined,
-                        onPressed: onGolA,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _ReplayButton(
-                        label: 'Gol $teamBName',
-                        color: teamBColor ?? AppColors.rose500,
-                        loading: publishingType == 'GolTimeB',
-                        disabled: disabled,
-                        icon: Icons.emoji_events_outlined,
-                        onPressed: onGolB,
-                      ),
-                    ),
-                  ],
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    Icons.bolt_rounded,
+                    color: theme.colorScheme.onPrimaryContainer,
+                  ),
                 ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: _ReplayButton(
-                    label: 'Jogada',
-                    color: AppColors.infoLight,
-                    loading: publishingType == 'Jogada',
-                    disabled: disabled,
-                    icon: Icons.bolt_rounded,
-                    onPressed: onJogada,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Registro rápido',
+                          style: theme.textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800)),
+                      Text(
+                        'Toque no time, identifique o gol ou pule as etapas.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _ReplayButton(
+                    label: 'Gol $teamAName',
+                    color: teamAColor ?? AppColors.emerald700,
+                    loading: publishingType == 'GolTimeA',
+                    disabled: disabled || onGolA == null,
+                    icon: Icons.sports_soccer_rounded,
+                    onPressed: onGolA ?? () {},
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _ReplayButton(
+                    label: 'Gol $teamBName',
+                    color: teamBColor ?? AppColors.rose500,
+                    loading: publishingType == 'GolTimeB',
+                    disabled: disabled || onGolB == null,
+                    icon: Icons.sports_soccer_rounded,
+                    onPressed: onGolB ?? () {},
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: _ReplayButton(
+                label: 'Jogada',
+                color: theme.colorScheme.primary,
+                loading: publishingType == 'Jogada',
+                disabled: disabled,
+                icon: Icons.videocam_rounded,
+                onPressed: onJogada,
+              ),
             ),
           ],
         ),
@@ -1119,8 +1186,9 @@ class _ReplayButton extends StatelessWidget {
         backgroundColor: color,
         foregroundColor: foregroundColor,
         side: isLightColor ? const BorderSide(color: AppColors.slate300) : null,
+        minimumSize: const Size.fromHeight(52),
         padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       onPressed: disabled ? null : onPressed,
       icon: loading
@@ -1137,40 +1205,6 @@ class _ReplayButton extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontWeight: FontWeight.w800),
       ),
-    );
-  }
-}
-
-class _PulsingDot extends StatefulWidget {
-  @override
-  State<_PulsingDot> createState() => _PulsingDotState();
-}
-
-class _PulsingDotState extends State<_PulsingDot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _anim;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl =
-        AnimationController(vsync: this, duration: const Duration(seconds: 1))
-          ..repeat(reverse: true);
-    _anim = Tween(begin: 0.45, end: 1.0).animate(_ctrl);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _anim,
-      child: const Icon(Icons.circle, size: 13, color: AppColors.emerald500),
     );
   }
 }

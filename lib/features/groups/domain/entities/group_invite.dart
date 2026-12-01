@@ -23,7 +23,7 @@ class GroupInvite extends Equatable {
         groupId: j['groupId'] as String,
         groupName: j['groupName'] as String? ?? '',
         invitedByName: j['invitedByName'] as String?,
-        createdAt: AppDateUtils.parseOrNow(j['createdAt'] as String?),
+        createdAt: parseApiInstant(j['createdAt'] as String?),
         groupLogoUrl: j['groupLogoUrl'] as String?,
       );
 

@@ -234,6 +234,14 @@ class _Step2State extends ConsumerState<Step2AceitacaoPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(matchNotifierProvider.select((state) => state.error),
+        (previous, error) {
+      if (error == null || error == previous) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error)));
+      ref.read(matchNotifierProvider.notifier).clearError();
+    });
     final s = ref.watch(matchNotifierProvider);
     final account = ref.watch(accountStoreProvider).activeAccount;
     final activePlayer = ref.watch(activePlayerProvider);

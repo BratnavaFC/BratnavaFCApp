@@ -421,6 +421,10 @@ class _MoreSheet extends ConsumerWidget {
     final theme = Theme.of(context);
     final account = ref.watch(accountStoreProvider).activeAccount;
     final activePlayer = ref.watch(activePlayerProvider);
+    final groupName = activePlayer?.groupName.trim();
+    final moreTitle = groupName != null && groupName.isNotEmpty
+        ? 'Mais ações de $groupName'
+        : 'Mais ações da patota';
     // O jogador manda no grupo: `activeGroupId` da conta pode apontar
     // para uma patota sem jogador nosso, e aí toda rota por grupo
     // responde 403. Ver dashboard_page para o diagnóstico completo.
@@ -446,14 +450,20 @@ class _MoreSheet extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Mais', style: theme.textTheme.headlineSmall),
+                      Text(
+                        moreTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.headlineSmall,
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         'Recursos organizados por objetivo',

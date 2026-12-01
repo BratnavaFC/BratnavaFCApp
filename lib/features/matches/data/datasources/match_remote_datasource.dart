@@ -341,6 +341,24 @@ class MatchRemoteDataSource {
     await _dio.post(ApiConstants.matchEnd(groupId, matchId));
   }
 
+  Future<Map<String, dynamic>?> updateClock(
+    String groupId,
+    String matchId,
+    String action, {
+    int? durationSeconds,
+    int? elapsedSeconds,
+  }) async {
+    final res = await _dio.put(
+      ApiConstants.matchClock(groupId, matchId),
+      data: {
+        'action': action,
+        if (durationSeconds != null) 'durationSeconds': durationSeconds,
+        if (elapsedSeconds != null) 'elapsedSeconds': elapsedSeconds,
+      },
+    );
+    return _unwrapMap(res.data);
+  }
+
   Future<void> goToPostGame(String groupId, String matchId) async {
     await _dio.post(ApiConstants.matchGoToPostGame(groupId, matchId));
   }

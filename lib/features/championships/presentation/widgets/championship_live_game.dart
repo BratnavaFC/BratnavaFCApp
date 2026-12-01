@@ -33,8 +33,9 @@ class ChampionshipGameClock {
       elapsedBefore +
       (runningSince == null ? Duration.zero : now.difference(runningSince!));
 
-  /// Segundos que faltam; negativo depois do fim (acréscimo).
-  int remaining(DateTime now) => totalSeconds - elapsed(now).inSeconds;
+  /// Segundos que faltam. O relógio para em zero e nunca exibe tempo negativo.
+  int remaining(DateTime now) =>
+      (totalSeconds - elapsed(now).inSeconds).clamp(0, totalSeconds);
 
   ChampionshipGameClock copyWith({
     int? totalSeconds,
@@ -57,7 +58,10 @@ class ChampionshipGameClockNotifier
       : super(ChampionshipGameClock(totalSeconds: totalSeconds));
 
   void play() {
-    if (!state.running) state = state.copyWith(runningSince: DateTime.now());
+    if (!state.running &&
+        state.elapsed(DateTime.now()).inSeconds < state.totalSeconds) {
+      state = state.copyWith(runningSince: DateTime.now());
+    }
   }
 
   void pause() {
@@ -71,13 +75,35 @@ class ChampionshipGameClockNotifier
   void reset() =>
       state = ChampionshipGameClock(totalSeconds: state.totalSeconds);
 
-  void setMinutes(int minutes) => state = state.copyWith(
-        totalSeconds: minutes * 60,
-        alerted: state.remaining(DateTime.now()) <= 0 &&
-            state.elapsed(DateTime.now()).inSeconds >= minutes * 60,
-      );
+  void setMinutes(int minutes) {
+    final now = DateTime.now();
+    final totalSeconds = minutes * 60;
+    final elapsedSeconds = state.elapsed(now).inSeconds.clamp(0, totalSeconds);
+    final finished = elapsedSeconds >= totalSeconds;
+    state = ChampionshipGameClock(
+      totalSeconds: totalSeconds,
+      elapsedBefore: Duration(seconds: elapsedSeconds),
+      runningSince: state.running && !finished ? now : null,
+      alerted: finished,
+    );
+  }
 
-  void markAlerted() => state = state.copyWith(alerted: true);
+  void setElapsedSeconds(int seconds) {
+    final clampedSeconds = seconds.clamp(0, state.totalSeconds);
+    final wasRunning = state.running && clampedSeconds < state.totalSeconds;
+    state = ChampionshipGameClock(
+      totalSeconds: state.totalSeconds,
+      elapsedBefore: Duration(seconds: clampedSeconds),
+      runningSince: wasRunning ? DateTime.now() : null,
+      alerted: clampedSeconds >= state.totalSeconds,
+    );
+  }
+
+  void finish() => state = ChampionshipGameClock(
+        totalSeconds: state.totalSeconds,
+        elapsedBefore: Duration(seconds: state.totalSeconds),
+        alerted: true,
+      );
 }
 
 /// Um cronômetro por jogo; o padrão é o tempo de jogo das regras (10 min sem regra).
@@ -152,38 +178,17 @@ class _ChampionshipLiveGameState extends ConsumerState<ChampionshipLiveGame> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PrototypeCard(
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.circle,
-                      size: 10, color: AppColors.emerald500),
-                  const SizedBox(width: 6),
-                  Text('Jogo ${game.order} · ao vivo',
-                      style: Theme.of(context).textTheme.labelLarge),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: _TeamLabel(name: nameA, color: colorA)),
-                  Text(
-                    '${game.teamAGoals}  ×  ${game.teamBGoals}',
-                    key: const ValueKey('live-score'),
-                    style: Theme.of(context)
-                        .textTheme
-                        .displaySmall
-                        ?.copyWith(fontWeight: FontWeight.w900),
-                  ),
-                  Expanded(child: _TeamLabel(name: nameB, color: colorB)),
-                ],
-              ),
-            ],
-          ),
+        LiveScoreBoard(
+          liveLabel: 'Jogo ${game.order} · ao vivo',
+          teamAName: nameA,
+          teamBName: nameB,
+          teamAColor: colorA,
+          teamBColor: colorB,
+          teamAGoals: game.teamAGoals,
+          teamBGoals: game.teamBGoals,
         ),
         const SizedBox(height: 12),
-        _ClockCard(
+        LiveGameClockCard(
           gameId: game.id,
           defaultMinutes: details.rules.gameEnd.timeLimitMinutes ?? 10,
           canControl: widget.isAdmin,
@@ -301,6 +306,80 @@ class _ChampionshipLiveGameState extends ConsumerState<ChampionshipLiveGame> {
   }
 }
 
+/// Placar ao vivo compartilhado por partidas comuns e jogos de campeonato.
+/// Mantém nomes, cores e números na mesma hierarquia visual em ambos os fluxos.
+class LiveScoreBoard extends StatelessWidget {
+  const LiveScoreBoard({
+    super.key,
+    required this.liveLabel,
+    required this.teamAName,
+    required this.teamBName,
+    required this.teamAColor,
+    required this.teamBColor,
+    required this.teamAGoals,
+    required this.teamBGoals,
+  });
+
+  final String liveLabel;
+  final String teamAName;
+  final String teamBName;
+  final Color teamAColor;
+  final Color teamBColor;
+  final int teamAGoals;
+  final int teamBGoals;
+
+  @override
+  Widget build(BuildContext context) => PrototypeCard(
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.circle, size: 10, color: AppColors.emerald500),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    liveLabel,
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ),
+                Text(
+                  'AO VIVO',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: AppColors.emerald500,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: .7,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(child: _TeamLabel(name: teamAName, color: teamAColor)),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    '$teamAGoals  ×  $teamBGoals',
+                    key: const ValueKey('live-score'),
+                    style: Theme.of(context)
+                        .textTheme
+                        .displaySmall
+                        ?.copyWith(fontWeight: FontWeight.w900),
+                  ),
+                ),
+                Expanded(child: _TeamLabel(name: teamBName, color: teamBColor)),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
 class _TeamLabel extends StatelessWidget {
   const _TeamLabel({required this.name, required this.color});
   final String name;
@@ -399,23 +478,35 @@ class _BigButton extends StatelessWidget {
   }
 }
 
-class _ClockCard extends ConsumerStatefulWidget {
-  const _ClockCard({
+class LiveGameClockCard extends ConsumerStatefulWidget {
+  const LiveGameClockCard({
+    super.key,
     required this.gameId,
     required this.defaultMinutes,
     required this.canControl,
+    this.clock,
+    this.onPlay,
+    this.onPause,
+    this.onReset,
+    this.onSet,
   });
 
   final String gameId;
   final int defaultMinutes;
   final bool canControl;
+  final ChampionshipGameClock? clock;
+  final VoidCallback? onPlay;
+  final VoidCallback? onPause;
+  final VoidCallback? onReset;
+  final Future<void> Function(int durationSeconds, int elapsedSeconds)? onSet;
 
   @override
-  ConsumerState<_ClockCard> createState() => _ClockCardState();
+  ConsumerState<LiveGameClockCard> createState() => _LiveGameClockCardState();
 }
 
-class _ClockCardState extends ConsumerState<_ClockCard> {
+class _LiveGameClockCardState extends ConsumerState<LiveGameClockCard> {
   Timer? _ticker;
+  bool _externalEndAlerted = false;
 
   (String, int) get _key => (widget.gameId, widget.defaultMinutes);
 
@@ -424,12 +515,18 @@ class _ClockCardState extends ConsumerState<_ClockCard> {
     super.initState();
     _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (!mounted) return;
-      final clock = ref.read(championshipGameClockProvider(_key));
+      final ChampionshipGameClock clock =
+          widget.clock ?? ref.read(championshipGameClockProvider(_key));
       if (clock.running &&
           !clock.alerted &&
           clock.remaining(DateTime.now()) <= 0) {
-        ref.read(championshipGameClockProvider(_key).notifier).markAlerted();
-        _alertEnd();
+        if (widget.clock == null) {
+          ref.read(championshipGameClockProvider(_key).notifier).finish();
+          _alertEnd();
+        } else if (!_externalEndAlerted) {
+          _externalEndAlerted = true;
+          _alertEnd();
+        }
       }
       if (clock.running) setState(() {});
     });
@@ -469,21 +566,45 @@ class _ClockCardState extends ConsumerState<_ClockCard> {
       ),
     );
     if (ok == true) {
-      ref.read(championshipGameClockProvider(_key).notifier).reset();
+      if (widget.clock != null) {
+        widget.onReset?.call();
+      } else {
+        ref.read(championshipGameClockProvider(_key).notifier).reset();
+      }
     }
   }
 
-  Future<void> _editMinutes(int current) async {
-    final controller = TextEditingController(text: '$current');
-    final minutes = await showDialog<int>(
+  Future<void> _editClock(ChampionshipGameClock clock) async {
+    final minutesController =
+        TextEditingController(text: '${clock.totalSeconds ~/ 60}');
+    final elapsed = clock.elapsed(DateTime.now()).inSeconds;
+    final elapsedController = TextEditingController(
+      text:
+          '${(elapsed ~/ 60).toString().padLeft(2, '0')}:${(elapsed % 60).toString().padLeft(2, '0')}',
+    );
+    final value = await showDialog<(int, int)>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Tempo do jogo'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Minutos'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: minutesController,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Duração (minutos)'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: elapsedController,
+              keyboardType: TextInputType.datetime,
+              decoration: const InputDecoration(
+                labelText: 'Tempo decorrido',
+                hintText: 'MM:SS',
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -491,30 +612,52 @@ class _ClockCardState extends ConsumerState<_ClockCard> {
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            onPressed: () =>
-                Navigator.pop(context, int.tryParse(controller.text.trim())),
+            onPressed: () {
+              final minutes = int.tryParse(minutesController.text.trim());
+              final parts = elapsedController.text.trim().split(':');
+              final elapsedMinutes =
+                  parts.length == 2 ? int.tryParse(parts[0]) : null;
+              final elapsedSeconds =
+                  parts.length == 2 ? int.tryParse(parts[1]) : null;
+              if (minutes == null ||
+                  minutes <= 0 ||
+                  elapsedMinutes == null ||
+                  elapsedMinutes < 0 ||
+                  elapsedSeconds == null ||
+                  elapsedSeconds < 0 ||
+                  elapsedSeconds > 59) {
+                return;
+              }
+              Navigator.pop(
+                context,
+                (minutes, elapsedMinutes * 60 + elapsedSeconds),
+              );
+            },
             child: const Text('Salvar'),
           ),
         ],
       ),
     );
-    if (minutes != null && minutes > 0) {
-      ref
-          .read(championshipGameClockProvider(_key).notifier)
-          .setMinutes(minutes);
+    if (value != null) {
+      if (widget.onSet != null) {
+        await widget.onSet!(value.$1 * 60, value.$2);
+      } else {
+        final notifier = ref.read(championshipGameClockProvider(_key).notifier);
+        notifier.setMinutes(value.$1);
+        notifier.setElapsedSeconds(value.$2);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final clock = ref.watch(championshipGameClockProvider(_key));
+    final ChampionshipGameClock clock =
+        widget.clock ?? ref.watch(championshipGameClockProvider(_key));
     final notifier = ref.read(championshipGameClockProvider(_key).notifier);
     final remaining = clock.remaining(DateTime.now());
-    final over = remaining <= 0 && clock.started;
-    final shown = remaining.abs();
-    final text = '${over && remaining < 0 ? '+' : ''}'
-        '${(shown ~/ 60).toString().padLeft(2, '0')}:'
-        '${(shown % 60).toString().padLeft(2, '0')}';
+    final over = remaining == 0 && clock.started;
+    final text = '${(remaining ~/ 60).toString().padLeft(2, '0')}:'
+        '${(remaining % 60).toString().padLeft(2, '0')}';
     final scheme = Theme.of(context).colorScheme;
 
     return PrototypeCard(
@@ -553,7 +696,7 @@ class _ClockCardState extends ConsumerState<_ClockCard> {
               if (widget.canControl)
                 IconButton(
                   tooltip: 'Mudar o tempo do jogo',
-                  onPressed: () => _editMinutes(clock.totalSeconds ~/ 60),
+                  onPressed: () => _editClock(clock),
                   icon: const Icon(Icons.edit_outlined),
                 ),
             ],
@@ -568,24 +711,39 @@ class _ClockCardState extends ConsumerState<_ClockCard> {
             Row(
               children: [
                 Expanded(
-                  child: clock.running
-                      ? FilledButton.tonalIcon(
-                          key: const ValueKey('clock-pause'),
-                          onPressed: notifier.pause,
-                          icon: const Icon(Icons.pause_rounded),
-                          label: const Text('Pausar'),
+                  child: over
+                      ? FilledButton.icon(
+                          key: const ValueKey('clock-finished'),
+                          onPressed: null,
+                          icon: const Icon(Icons.timer_off_outlined),
+                          label: const Text('Tempo encerrado'),
                         )
-                      : FilledButton.icon(
-                          key: const ValueKey('clock-play'),
-                          onPressed: notifier.play,
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(clock.started ? 'Continuar' : 'Iniciar'),
-                        ),
+                      : clock.running
+                          ? FilledButton.tonalIcon(
+                              key: const ValueKey('clock-pause'),
+                              onPressed: widget.clock != null
+                                  ? widget.onPause
+                                  : notifier.pause,
+                              icon: const Icon(Icons.pause_rounded),
+                              label: const Text('Pausar'),
+                            )
+                          : FilledButton.icon(
+                              key: const ValueKey('clock-play'),
+                              onPressed: widget.clock != null
+                                  ? widget.onPlay
+                                  : notifier.play,
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              label:
+                                  Text(clock.started ? 'Continuar' : 'Iniciar'),
+                            ),
                 ),
                 const SizedBox(width: 10),
                 OutlinedButton.icon(
                   key: const ValueKey('clock-reset'),
-                  onPressed: clock.started ? _confirmReset : null,
+                  onPressed: clock.started &&
+                          (widget.clock == null || widget.onReset != null)
+                      ? _confirmReset
+                      : null,
                   icon: const Icon(Icons.restart_alt_rounded),
                   label: const Text('Zerar'),
                 ),

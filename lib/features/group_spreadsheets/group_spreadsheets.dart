@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http_parser/http_parser.dart';
 
+import '../../core/utils/date_utils.dart';
 import '../auth/presentation/providers/auth_provider.dart';
 
 /// Planilhas antigas da patota (histórico de jogos e pagamentos) enviadas para a
@@ -93,10 +94,8 @@ class GroupSpreadsheet {
       status: SpreadsheetStatus.fromApi(f('status')),
       adminNote: s('adminNote'),
       uploadedByName: s('uploadedByName') ?? '',
-      createdAt:
-          DateTime.tryParse('${f('createdAt')}')?.toLocal() ?? DateTime.now(),
-      statusChangedAt:
-          DateTime.tryParse('${f('statusChangedAt') ?? ''}')?.toLocal(),
+      createdAt: parseApiInstant('${f('createdAt')}'),
+      statusChangedAt: parseApiInstantOrNull('${f('statusChangedAt') ?? ''}'),
     );
   }
 }

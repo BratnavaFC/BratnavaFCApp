@@ -445,7 +445,7 @@ class _NotificationSheetState extends ConsumerState<_NotificationSheet> {
 
   String _timeAgo(String iso) {
     try {
-      final dt = AppDateUtils.parseOrNow(iso);
+      final dt = parseApiInstant(iso);
       final diff = DateTime.now().difference(dt);
       if (diff.inMinutes < 1) return 'Agora';
       if (diff.inMinutes < 60) return '${diff.inMinutes}min atrás';

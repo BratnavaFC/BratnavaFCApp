@@ -58,8 +58,11 @@ class MatchNotifier extends StateNotifier<MatchState> {
 
     final playedAt =
         parseApiDateOrNull((d['playedAt'] ?? d['PlayedAt'])?.toString());
-    final actualStartTime = parseApiDateOrNull(
+    final actualStartTime = parseApiInstantOrNull(
         (d['actualStartTime'] ?? d['ActualStartTime'])?.toString());
+    final gameClockRunningSinceUtc = parseApiInstantOrNull(
+        (d['gameClockRunningSinceUtc'] ?? d['GameClockRunningSinceUtc'])
+            ?.toString());
 
     state = state.copyWith(
       matchId: _id(d['matchId'] ?? d['MatchId'] ?? d['id'] ?? d['Id']).isEmpty
@@ -87,6 +90,13 @@ class MatchNotifier extends StateNotifier<MatchState> {
           (d['teamBGoals'] ?? d['TeamBGoals']) as int? ?? state.teamBGoals,
       linkedPollId: (d['linkedPollId'] ?? d['LinkedPollId'])?.toString(),
       actualStartTime: actualStartTime ?? state.actualStartTime,
+      gameClockDurationSeconds: (d['gameClockDurationSeconds'] ??
+              d['GameClockDurationSeconds']) as int? ??
+          state.gameClockDurationSeconds,
+      gameClockElapsedSeconds: (d['gameClockElapsedSeconds'] ??
+              d['GameClockElapsedSeconds']) as int? ??
+          state.gameClockElapsedSeconds,
+      gameClockRunningSinceUtc: gameClockRunningSinceUtc,
     );
   }
 
@@ -313,6 +323,10 @@ class MatchNotifier extends StateNotifier<MatchState> {
         canRewind: header.canRewind,
         teamAGoals: header.teamAGoals,
         teamBGoals: header.teamBGoals,
+        actualStartTime: header.actualStartTime,
+        gameClockDurationSeconds: header.gameClockDurationSeconds,
+        gameClockElapsedSeconds: header.gameClockElapsedSeconds,
+        gameClockRunningSinceUtc: header.gameClockRunningSinceUtc,
       );
 
       await _loadStepPayload(header.matchId, header.step);
@@ -747,21 +761,29 @@ class MatchNotifier extends StateNotifier<MatchState> {
     }
   }
 
-  Future<void> publishEvent(String eventType) async {
+  Future<bool> publishEvent(String eventType) async {
     final matchId = state.matchId;
-    if (matchId == null) return;
-    await _ds.publishMatchEvent(groupId, matchId, {'type': eventType});
-    await _loadStepPayload(matchId, state.step);
+    if (matchId == null) return false;
+    try {
+      await _ds.publishMatchEvent(groupId, matchId, {'type': eventType});
+      await _loadStepPayload(matchId, state.step);
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        error: extractDioError(e, 'Falha ao registrar lance.'),
+      );
+      return false;
+    }
   }
 
-  Future<void> addGoal({
+  Future<bool> addGoal({
     required String scorerPlayerId,
     String? assistPlayerId,
     required String time,
     bool isOwnGoal = false,
   }) async {
     final matchId = state.matchId;
-    if (matchId == null) return;
+    if (matchId == null) return false;
     state = state.copyWith(mutating: true);
     try {
       await _ds.addGoal(
@@ -773,9 +795,11 @@ class MatchNotifier extends StateNotifier<MatchState> {
         isOwnGoal: isOwnGoal,
       );
       await refresh();
+      return true;
     } catch (e) {
       state =
           state.copyWith(error: extractDioError(e, 'Falha ao adicionar gol.'));
+      return false;
     } finally {
       state = state.copyWith(mutating: false);
     }
@@ -796,7 +820,7 @@ class MatchNotifier extends StateNotifier<MatchState> {
     }
   }
 
-  Future<void> updateGoal({
+  Future<bool> updateGoal({
     required String goalId,
     required String scorerPlayerId,
     String? assistPlayerId,
@@ -804,7 +828,7 @@ class MatchNotifier extends StateNotifier<MatchState> {
     required bool isOwnGoal,
   }) async {
     final matchId = state.matchId;
-    if (matchId == null) return;
+    if (matchId == null) return false;
     state = state.copyWith(mutating: true);
     try {
       await _ds.updateGoal(groupId, matchId, goalId, {
@@ -814,9 +838,11 @@ class MatchNotifier extends StateNotifier<MatchState> {
         'isOwnGoal': isOwnGoal,
       });
       await refresh();
+      return true;
     } catch (e) {
       state =
           state.copyWith(error: extractDioError(e, 'Falha ao atualizar gol.'));
+      return false;
     } finally {
       state = state.copyWith(mutating: false);
     }
@@ -834,6 +860,42 @@ class MatchNotifier extends StateNotifier<MatchState> {
     } catch (e) {
       state = state.copyWith(
           error: extractDioError(e, 'Falha ao encerrar partida.'));
+      return false;
+    } finally {
+      state = state.copyWith(mutating: false);
+    }
+  }
+
+  Future<bool> updateGameClock(
+    String action, {
+    int? durationSeconds,
+    int? elapsedSeconds,
+  }) async {
+    final matchId = state.matchId;
+    if (matchId == null || state.mutating) return false;
+    state = state.copyWith(mutating: true, error: null);
+    try {
+      final data = await _ds.updateClock(
+        groupId,
+        matchId,
+        action,
+        durationSeconds: durationSeconds,
+        elapsedSeconds: elapsedSeconds,
+      );
+      if (data != null) {
+        state = state.copyWith(
+          gameClockDurationSeconds:
+              (data['durationSeconds'] ?? data['DurationSeconds']) as int?,
+          gameClockElapsedSeconds:
+              (data['elapsedSeconds'] ?? data['ElapsedSeconds']) as int?,
+          gameClockRunningSinceUtc: parseApiInstantOrNull(
+              (data['runningSinceUtc'] ?? data['RunningSinceUtc'])?.toString()),
+        );
+      }
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+          error: extractDioError(e, 'Falha ao atualizar o cronômetro.'));
       return false;
     } finally {
       state = state.copyWith(mutating: false);

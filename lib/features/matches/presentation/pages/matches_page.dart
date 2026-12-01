@@ -14,6 +14,7 @@ import '../../../../shared/presentation/widgets/no_active_group_view.dart';
 import '../../../../shared/presentation/widgets/new_group_tour_banner.dart';
 import '../../../auth/domain/entities/account.dart';
 import '../../../auth/presentation/providers/account_store.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../dashboard/presentation/providers/dashboard_provider.dart';
 import '../../../polls/domain/entities/poll_detail.dart';
 import '../../../polls/domain/entities/poll_summary.dart';
@@ -23,6 +24,7 @@ import '../../../polls/presentation/widgets/poll_detail_sheet.dart';
 import '../../domain/entities/match_models.dart';
 import '../../domain/next_match_date.dart';
 import '../providers/match_provider.dart';
+import '../widgets/match_flyer.dart';
 import '../widgets/match_stepper_header.dart';
 import 'step2_aceitacao_page.dart';
 import 'step3_matchmaking_page.dart';
@@ -503,6 +505,14 @@ class _MatchesPageState extends ConsumerState<MatchesPage> {
               onRewind: _rewindStep,
               onEdit: isAdmin && s.hasMatch ? () => _editCurrentMatch(s) : null,
               onDelete: isAdmin && s.hasMatch ? _confirmDelete : null,
+              onShare: s.hasMatch
+                  ? () => showMatchCardDialog(
+                        context: context,
+                        s: s,
+                        groupId: groupId,
+                        dio: ref.read(dioProvider),
+                      )
+                  : null,
               onCreateNew: isAdmin
                   ? () {
                       ref.read(matchNotifierProvider.notifier).clearSelection();
@@ -532,6 +542,14 @@ class _MatchesPageState extends ConsumerState<MatchesPage> {
               onRewind: _rewindStep,
               onEdit: isAdmin && s.hasMatch ? () => _editCurrentMatch(s) : null,
               onDelete: isAdmin && s.hasMatch ? _confirmDelete : null,
+              onShare: s.hasMatch
+                  ? () => showMatchCardDialog(
+                        context: context,
+                        s: s,
+                        groupId: groupId,
+                        dio: ref.read(dioProvider),
+                      )
+                  : null,
               onCreateNew: isAdmin
                   ? () {
                       ref.read(matchNotifierProvider.notifier).clearSelection();
@@ -627,6 +645,7 @@ class _MatchBanner extends StatelessWidget {
   final VoidCallback onRewind;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
+  final VoidCallback? onShare;
   final VoidCallback? onCreateNew;
 
   const _MatchBanner({
@@ -637,6 +656,7 @@ class _MatchBanner extends StatelessWidget {
     required this.onRewind,
     this.onEdit,
     this.onDelete,
+    this.onShare,
     this.onCreateNew,
   });
 
@@ -654,42 +674,41 @@ class _MatchBanner extends StatelessWidget {
       MatchStep.teams => null,
     };
 
+    final hasMap = (s.placeAddress ?? '').trim().isNotEmpty ||
+        (s.placeLatitude != null && s.placeLongitude != null);
+
+    Future<void> openMap() async {
+      try {
+        await AppLocationService.openMap(
+          address: s.placeAddress ?? s.placeName,
+          latitude: s.placeLatitude,
+          longitude: s.placeLongitude,
+        );
+      } catch (_) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(
+            content: Text('Não foi possível abrir o mapa.'),
+          ));
+      }
+    }
+
     return AppPageHeader.main(
       title: 'Partidas',
       icon: Icons.sports_soccer_rounded,
-      footer: AppPageHeaderActionBar(actions: [
-        if ((s.placeAddress ?? '').trim().isNotEmpty ||
-            (s.placeLatitude != null && s.placeLongitude != null))
-          OutlinedButton.icon(
-            onPressed: () async {
-              try {
-                await AppLocationService.openMap(
-                  address: s.placeAddress ?? s.placeName,
-                  latitude: s.placeLatitude,
-                  longitude: s.placeLongitude,
-                );
-              } catch (_) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(const SnackBar(
-                    content: Text('Não foi possível abrir o mapa.'),
-                  ));
-              }
-            },
-            icon: const Icon(Icons.map_outlined, size: 18),
-            label: const Text('Abrir mapa'),
-          ),
+      actions: [
         PopupMenuButton<_MatchHeaderAction>(
-          tooltip: 'Mais ações',
-          onSelected: (action) {
+          tooltip: 'Ações da partida',
+          onSelected: (action) async {
             switch (action) {
+              case _MatchHeaderAction.map:
+                await openMap();
+              case _MatchHeaderAction.share:
+                onShare?.call();
               case _MatchHeaderAction.edit:
                 onEdit?.call();
               case _MatchHeaderAction.rewind:
-                // A etapa atual prevalece sobre `canRewind`, pois esse valor
-                // pode ter vindo de um header anterior durante um refresh.
-                // Aceitação nunca pode retornar para criação.
                 if (rewindBlockedReason != null) {
                   ScaffoldMessenger.of(context)
                     ..hideCurrentSnackBar()
@@ -708,6 +727,25 @@ class _MatchBanner extends StatelessWidget {
             }
           },
           itemBuilder: (context) => [
+            if (hasMap)
+              const PopupMenuItem(
+                value: _MatchHeaderAction.map,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.map_outlined),
+                  title: Text('Abrir mapa'),
+                ),
+              ),
+            if (onShare != null)
+              const PopupMenuItem(
+                value: _MatchHeaderAction.share,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.share_rounded),
+                  title: Text('Compartilhar partida'),
+                ),
+              ),
+            if (hasMap || onShare != null) const PopupMenuDivider(),
             if (onEdit != null)
               const PopupMenuItem(
                 value: _MatchHeaderAction.edit,
@@ -754,29 +792,25 @@ class _MatchBanner extends StatelessWidget {
             ),
           ],
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(13),
               border: Border.all(
-                color: Theme.of(context).colorScheme.outline,
+                color: Theme.of(context).colorScheme.outlineVariant,
               ),
             ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.more_horiz_rounded, size: 18),
-                SizedBox(width: 8),
-                Text('Ações'),
-              ],
-            ),
+            child: const Icon(Icons.more_horiz_rounded, size: 20),
           ),
         ),
-      ]),
+      ],
     );
   }
 }
 
-enum _MatchHeaderAction { edit, rewind, delete, create, refresh }
+enum _MatchHeaderAction { map, share, edit, rewind, delete, create, refresh }
 
 // ── Strip de votação/evento vinculado (também usada no campeonato) ─────────
 
@@ -1260,9 +1294,12 @@ class _MatchSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final fmt = DateFormat('dd/MM', 'pt_BR');
     final safeSelected = selected.clamp(0, headers.length - 1);
+    final current = headers[safeSelected];
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Container(
-      color: AppColors.slate800,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      color: colors.surface,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: Row(
         children: [
           _SelectorArrow(
@@ -1270,67 +1307,61 @@ class _MatchSelector extends StatelessWidget {
             enabled: safeSelected > 0,
             onTap: () => onSelect(safeSelected - 1),
           ),
-          const SizedBox(width: 8),
-          Text(
-            '${safeSelected + 1}/${headers.length}',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.slate300,
-            ),
-          ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(headers.length, (i) {
-                  final h = headers[i];
-                  final active = i == safeSelected;
-                  final date = h.playedAt;
-                  return GestureDetector(
-                    onTap: () => onSelect(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color:
-                            active ? AppColors.infoLight : AppColors.slate700,
-                        borderRadius: BorderRadius.circular(20),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: colors.primaryContainer.withValues(alpha: .55),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: colors.primary.withValues(alpha: .28),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'PARTIDA ${safeSelected + 1} DE ${headers.length}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          letterSpacing: .5,
+                          fontWeight: FontWeight.w800,
+                          color: colors.primary,
+                        ),
                       ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(
-                          fmt.format(date),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color:
-                                active ? AppColors.onDark : AppColors.slate300,
-                          ),
+                      const Spacer(),
+                      Text(
+                        fmt.format(current.playedAt),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: colors.onSurface,
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          h.placeName.isNotEmpty ? h.placeName : 'Partida',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: active
-                                ? AppColors.onDark.withValues(alpha: .85)
-                                : AppColors.slate400,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                        ),
-                      ]),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    current.placeName.isNotEmpty
+                        ? current.placeName
+                        : 'Partida sem local informado',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: colors.onSurfaceVariant,
                     ),
-                  );
-                }),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 10),
           _SelectorArrow(
             icon: Icons.chevron_right_rounded,
             enabled: safeSelected < headers.length - 1,
@@ -1353,25 +1384,29 @@ class _SelectorArrow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: enabled
-                ? AppColors.slate700.withValues(alpha: .8)
-                : AppColors.slate900.withValues(alpha: .25),
-          ),
-          child: Icon(
-            icon,
-            size: 19,
-            color: enabled ? AppColors.slate200 : AppColors.slate600,
-          ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: enabled
+              ? colors.surfaceContainerHighest
+              : colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
         ),
-      );
+        child: Icon(
+          icon,
+          color: enabled
+              ? colors.onSurface
+              : colors.onSurface.withValues(alpha: .28),
+        ),
+      ),
+    );
+  }
 }
 
 // ── Sheet: criar nova partida (quando já há partida ativa) ───────────────────

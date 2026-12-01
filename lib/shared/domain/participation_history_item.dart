@@ -1,3 +1,5 @@
+import '../../core/utils/date_utils.dart';
+
 class ParticipationHistoryItem {
   final String action;
   final String? details;
@@ -15,9 +17,9 @@ class ParticipationHistoryItem {
       ParticipationHistoryItem(
         action: (json['action'] ?? json['Action'] ?? '').toString(),
         details: (json['details'] ?? json['Details'])?.toString(),
-        occurredAt: DateTime.parse(
+        occurredAt: parseApiInstant(
           (json['occurredAt'] ?? json['OccurredAt']).toString(),
-        ).toLocal(),
+        ),
         performedByAdmin: json['performedByAdmin'] as bool? ??
             json['PerformedByAdmin'] as bool? ??
             false,

@@ -1,3 +1,5 @@
+import '../../../core/utils/date_utils.dart';
+
 /// Temporadas da patota (docs/temporadas/TEMPORADAS.md no repo da API).
 ///
 /// A partida pertence à temporada pela data do jogo. A pré-temporada conta na
@@ -48,7 +50,7 @@ class Season {
         number: (json['number'] as num).toInt(),
         name: json['name'] as String?,
         displayName: json['displayName'] as String? ?? '',
-        startsAt: DateTime.parse(json['startsAt'] as String),
+        startsAt: parseApiInstant(json['startsAt'] as String),
         endsAt: _date(json['endsAt']),
         isPreSeason: json['isPreSeason'] as bool? ?? false,
         isOpen: json['isOpen'] as bool? ?? false,
@@ -150,8 +152,8 @@ class SeasonClosePreview {
   factory SeasonClosePreview.fromJson(Map<String, dynamic> json) =>
       SeasonClosePreview(
         closingDisplayName: json['closingDisplayName'] as String? ?? '',
-        closingStartsAt: DateTime.parse(json['closingStartsAt'] as String),
-        cutAt: DateTime.parse(json['cutAt'] as String),
+        closingStartsAt: parseApiInstant(json['closingStartsAt'] as String),
+        cutAt: parseApiInstant(json['cutAt'] as String),
         closingMatches: (json['closingMatches'] as num?)?.toInt() ?? 0,
         closingChampionships:
             (json['closingChampionships'] as num?)?.toInt() ?? 0,
@@ -338,7 +340,7 @@ extension SeasonSelectionX on SeasonSelection {
 }
 
 DateTime? _date(dynamic value) =>
-    value is String ? DateTime.parse(value) : null;
+    value is String ? parseApiInstantOrNull(value) : null;
 
 List<T> _list<T>(dynamic value, T Function(Map<String, dynamic>) map) => value
         is List

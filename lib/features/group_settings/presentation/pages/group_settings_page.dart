@@ -369,6 +369,7 @@ class _SettingsBodyState extends ConsumerState<_SettingsBody> {
   double? _placeLatitude;
   double? _placeLongitude;
   late final TextEditingController _maxCtrl;
+  bool _prioritizeGoalkeepers = false;
   late final TextEditingController _feeCtrl;
   late final TextEditingController _goalkeeperFeeCtrl;
 
@@ -440,6 +441,7 @@ class _SettingsBodyState extends ConsumerState<_SettingsBody> {
     _placeLatitude = s.defaultPlaceLatitude;
     _placeLongitude = s.defaultPlaceLongitude;
     _maxCtrl = TextEditingController(text: s.maxPlayers.toString());
+    _prioritizeGoalkeepers = s.prioritizeGoalkeepers;
     _feeCtrl = TextEditingController(
       text: s.monthlyFee != null ? s.monthlyFee!.toStringAsFixed(2) : '',
     );
@@ -646,6 +648,7 @@ class _SettingsBodyState extends ConsumerState<_SettingsBody> {
         // mínima não bloqueia mais o fluxo e não é configurável na interface.
         minPlayers: widget.settings.minPlayers,
         maxPlayers: max,
+        prioritizeGoalkeepers: _prioritizeGoalkeepers,
         defaultPlaceName: place,
         defaultPlaceAddress: placeAddress,
         defaultPlaceLatitude: _placeLatitude,
@@ -1600,15 +1603,31 @@ class _SettingsBodyState extends ConsumerState<_SettingsBody> {
             icon: Icons.group_outlined,
             title: 'Jogadores',
             subtitle: 'Por partida',
-            child: _labeledInput(
-              label: 'Máximo de jogadores',
-              ctrl: _maxCtrl,
-              hint: '14',
-              isDark: isDark,
-              type: TextInputType.number,
-              fmts: [FilteringTextInputFormatter.digitsOnly],
-              helper:
-                  'Depois desse limite, as confirmações entram na lista de espera.',
+            child: Column(
+              children: [
+                _labeledInput(
+                  label: 'Máximo de jogadores',
+                  ctrl: _maxCtrl,
+                  hint: '14',
+                  isDark: isDark,
+                  type: TextInputType.number,
+                  fmts: [FilteringTextInputFormatter.digitsOnly],
+                  helper:
+                      'Depois desse limite, as confirmações entram na lista de espera.',
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: _prioritizeGoalkeepers,
+                  onChanged: (value) =>
+                      setState(() => _prioritizeGoalkeepers = value),
+                  title: const Text('Priorizar goleiros'),
+                  subtitle: const Text(
+                    'Reserva 2 vagas do limite para goleiros confirmados na partida.',
+                  ),
+                  secondary: const Icon(Icons.sports_handball_outlined),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -2186,15 +2205,31 @@ class _SettingsBodyState extends ConsumerState<_SettingsBody> {
             icon: Icons.group_outlined,
             title: 'Jogadores',
             subtitle: 'Por partida',
-            child: _labeledInput(
-              label: 'Máximo de jogadores',
-              ctrl: _maxCtrl,
-              hint: '14',
-              isDark: isDark,
-              type: TextInputType.number,
-              fmts: [FilteringTextInputFormatter.digitsOnly],
-              helper:
-                  'Depois desse limite, as confirmações entram na lista de espera.',
+            child: Column(
+              children: [
+                _labeledInput(
+                  label: 'Máximo de jogadores',
+                  ctrl: _maxCtrl,
+                  hint: '14',
+                  isDark: isDark,
+                  type: TextInputType.number,
+                  fmts: [FilteringTextInputFormatter.digitsOnly],
+                  helper:
+                      'Depois desse limite, as confirmações entram na lista de espera.',
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: _prioritizeGoalkeepers,
+                  onChanged: (value) =>
+                      setState(() => _prioritizeGoalkeepers = value),
+                  title: const Text('Priorizar goleiros'),
+                  subtitle: const Text(
+                    'Reserva 2 vagas do limite para goleiros confirmados na partida.',
+                  ),
+                  secondary: const Icon(Icons.sports_handball_outlined),
+                ),
+              ],
             ),
           ),
 

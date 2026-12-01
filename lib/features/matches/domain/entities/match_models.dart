@@ -162,6 +162,9 @@ class MatchHeaderDto {
   final int? teamBGoals;
   final String? linkedPollId;
   final DateTime? actualStartTime;
+  final int gameClockDurationSeconds;
+  final int gameClockElapsedSeconds;
+  final DateTime? gameClockRunningSinceUtc;
 
   const MatchHeaderDto({
     required this.matchId,
@@ -179,6 +182,9 @@ class MatchHeaderDto {
     this.teamBGoals,
     this.linkedPollId,
     this.actualStartTime,
+    this.gameClockDurationSeconds = 3600,
+    this.gameClockElapsedSeconds = 0,
+    this.gameClockRunningSinceUtc,
   });
 
   MatchStep get step => MatchStep.fromKey(stepKey);
@@ -202,8 +208,17 @@ class MatchHeaderDto {
         teamAGoals: j['teamAGoals'] as int? ?? j['TeamAGoals'] as int?,
         teamBGoals: j['teamBGoals'] as int? ?? j['TeamBGoals'] as int?,
         linkedPollId: (j['linkedPollId'] ?? j['LinkedPollId'])?.toString(),
-        actualStartTime: parseApiDateOrNull(
+        actualStartTime: parseApiInstantOrNull(
             (j['actualStartTime'] ?? j['ActualStartTime'])?.toString()),
+        gameClockDurationSeconds: (j['gameClockDurationSeconds'] ??
+                j['GameClockDurationSeconds']) as int? ??
+            3600,
+        gameClockElapsedSeconds: (j['gameClockElapsedSeconds'] ??
+                j['GameClockElapsedSeconds']) as int? ??
+            0,
+        gameClockRunningSinceUtc: parseApiInstantOrNull(
+            (j['gameClockRunningSinceUtc'] ?? j['GameClockRunningSinceUtc'])
+                ?.toString()),
       );
 }
 
@@ -457,6 +472,9 @@ class TeamGenOption {
   final double? defenseDiff;
   final double? physicalDiff;
   final TeamGenExplanation? explanation;
+  final int? participantsWithRoleHistory;
+  final int? participantsWithRoleRatings;
+  final int? participantsEvaluated;
 
   const TeamGenOption({
     required this.teamA,
@@ -469,6 +487,9 @@ class TeamGenOption {
     this.defenseDiff,
     this.physicalDiff,
     this.explanation,
+    this.participantsWithRoleHistory,
+    this.participantsWithRoleRatings,
+    this.participantsEvaluated,
   });
 
   factory TeamGenOption.fromJson(Map<String, dynamic> j) {
@@ -493,6 +514,11 @@ class TeamGenOption {
       defenseDiff: (j['defenseDiff'] as num?)?.toDouble(),
       physicalDiff: (j['physicalDiff'] as num?)?.toDouble(),
       explanation: explanation,
+      participantsWithRoleHistory:
+          (j['participantsWithRoleHistory'] as num?)?.toInt(),
+      participantsWithRoleRatings:
+          (j['participantsWithRoleRatings'] as num?)?.toInt(),
+      participantsEvaluated: (j['participantsEvaluated'] as num?)?.toInt(),
     );
   }
 
@@ -515,6 +541,9 @@ class TeamGenOption {
         defenseDiff: defenseDiff,
         physicalDiff: physicalDiff,
         explanation: explanation,
+        participantsWithRoleHistory: participantsWithRoleHistory,
+        participantsWithRoleRatings: participantsWithRoleRatings,
+        participantsEvaluated: participantsEvaluated,
       );
 }
 
@@ -598,6 +627,9 @@ class MatchState {
     this.canRewind = false,
     this.linkedPollId,
     this.actualStartTime,
+    this.gameClockDurationSeconds = 3600,
+    this.gameClockElapsedSeconds = 0,
+    this.gameClockRunningSinceUtc,
     this.teamAColor,
     this.teamBColor,
     this.colorsLocked = false,
@@ -668,6 +700,9 @@ class MatchState {
 
   /// Hora real (UTC) em que o admin iniciou a partida.
   final DateTime? actualStartTime;
+  final int gameClockDurationSeconds;
+  final int gameClockElapsedSeconds;
+  final DateTime? gameClockRunningSinceUtc;
 
   final TeamColorInfo? teamAColor;
   final TeamColorInfo? teamBColor;
@@ -768,6 +803,9 @@ class MatchState {
     bool? canRewind,
     Object? linkedPollId = _unset,
     DateTime? actualStartTime,
+    int? gameClockDurationSeconds,
+    int? gameClockElapsedSeconds,
+    Object? gameClockRunningSinceUtc = _unset,
     TeamColorInfo? teamAColor,
     TeamColorInfo? teamBColor,
     bool? colorsLocked,
@@ -830,6 +868,13 @@ class MatchState {
             ? this.linkedPollId
             : linkedPollId as String?,
         actualStartTime: actualStartTime ?? this.actualStartTime,
+        gameClockDurationSeconds:
+            gameClockDurationSeconds ?? this.gameClockDurationSeconds,
+        gameClockElapsedSeconds:
+            gameClockElapsedSeconds ?? this.gameClockElapsedSeconds,
+        gameClockRunningSinceUtc: identical(gameClockRunningSinceUtc, _unset)
+            ? this.gameClockRunningSinceUtc
+            : gameClockRunningSinceUtc as DateTime?,
         teamAColor: teamAColor ?? this.teamAColor,
         teamBColor: teamBColor ?? this.teamBColor,
         colorsLocked: colorsLocked ?? this.colorsLocked,

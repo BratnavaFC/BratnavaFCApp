@@ -20,6 +20,7 @@ class GroupSettingsRemoteDataSource {
     String groupId, {
     required int minPlayers,
     required int maxPlayers,
+    required bool prioritizeGoalkeepers,
     required String? defaultPlaceName,
     String? defaultPlaceAddress,
     double? defaultPlaceLatitude,
@@ -57,6 +58,7 @@ class GroupSettingsRemoteDataSource {
     final body = const GroupSettings().toJson(
       minPlayers: minPlayers,
       maxPlayers: maxPlayers,
+      prioritizeGoalkeepers: prioritizeGoalkeepers,
       defaultPlaceName: defaultPlaceName,
       defaultPlaceAddress: defaultPlaceAddress,
       defaultPlaceLatitude: defaultPlaceLatitude,

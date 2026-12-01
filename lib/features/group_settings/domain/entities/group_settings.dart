@@ -165,6 +165,7 @@ class GroupSettings {
   // Player limits
   final int minPlayers;
   final int maxPlayers;
+  final bool prioritizeGoalkeepers;
 
   // Match defaults
   final String? defaultPlaceName;
@@ -224,6 +225,7 @@ class GroupSettings {
     this.groupCity,
     this.minPlayers = 5,
     this.maxPlayers = 6,
+    this.prioritizeGoalkeepers = false,
     this.defaultPlaceName,
     this.defaultPlaceAddress,
     this.defaultPlaceLatitude,
@@ -282,6 +284,7 @@ class GroupSettings {
       groupCity: j['groupCity'] as String?,
       minPlayers: (j['minPlayers'] as int?) ?? 5,
       maxPlayers: (j['maxPlayers'] as int?) ?? 6,
+      prioritizeGoalkeepers: (j['prioritizeGoalkeepers'] as bool?) ?? false,
       defaultPlaceName: j['defaultPlaceName'] as String?,
       defaultPlaceAddress: j['defaultPlaceAddress'] as String?,
       defaultPlaceLatitude: (j['defaultPlaceLatitude'] as num?)?.toDouble(),
@@ -329,6 +332,7 @@ class GroupSettings {
   Map<String, dynamic> toJson({
     required int minPlayers,
     required int maxPlayers,
+    bool prioritizeGoalkeepers = false,
     required String? defaultPlaceName,
     String? defaultPlaceAddress,
     double? defaultPlaceLatitude,
@@ -366,6 +370,7 @@ class GroupSettings {
       {
         'minPlayers': minPlayers,
         'maxPlayers': maxPlayers,
+        'prioritizeGoalkeepers': prioritizeGoalkeepers,
         'defaultPlaceName': defaultPlaceName,
         'defaultPlaceAddress': defaultPlaceAddress,
         'defaultPlaceLatitude': defaultPlaceLatitude,

@@ -136,6 +136,36 @@ class _Step3State extends ConsumerState<Step3MatchmakingPage> {
   }
 
   Future<void> _generateTeams() async {
+    if (_includeGoalkeepers && (_strategyType == 3 || _strategyType == 5)) {
+      final goalkeepers = ref
+          .read(matchNotifierProvider)
+          .formationPlayers
+          .where((p) => p.isGoalkeeper)
+          .toList();
+      if (goalkeepers.length > 2) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Há mais goleiros que times. Ajuste as funções antes do sorteio.')));
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                title: const Text('Confirmar funções'),
+                content: Text(goalkeepers.isEmpty
+                    ? 'Nenhum goleiro está selecionado para esta partida. Confira as funções antes de sortear.'
+                    : 'Goleiros nesta partida: ${goalkeepers.map((p) => p.playerName).join(', ')}. Os demais serão considerados jogadores de linha.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Revisar')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Confirmar e sortear'))
+                ],
+              ));
+      if (confirmed != true || !mounted) return;
+    }
     await ref.read(matchNotifierProvider.notifier).generateTeams(
           strategyType: _strategyType,
           playersPerTeam: _playersPerTeam,
@@ -311,6 +341,7 @@ class _Step3State extends ConsumerState<Step3MatchmakingPage> {
       isAdmin: _isAdmin,
       mutating: s.mutating,
       isDark: isDark,
+      showCoverage: _strategyType == 3 || _strategyType == 5,
       onSelectIdx: (i) =>
           ref.read(matchNotifierProvider.notifier).selectTeamGenOption(i),
       onConfirm: () =>
@@ -1429,6 +1460,7 @@ class _TeamGenOptionsSection extends ConsumerStatefulWidget {
   final bool isAdmin;
   final bool mutating;
   final bool isDark;
+  final bool showCoverage;
   final void Function(int) onSelectIdx;
   final VoidCallback onConfirm;
 
@@ -1440,6 +1472,7 @@ class _TeamGenOptionsSection extends ConsumerStatefulWidget {
     required this.isAdmin,
     required this.mutating,
     required this.isDark,
+    required this.showCoverage,
     required this.onSelectIdx,
     required this.onConfirm,
   });
@@ -1754,8 +1787,21 @@ class _TeamGenOptionsSectionState
               _DiffChip(value: opt.balanceDiff, isDark: widget.isDark),
             ],
           ),
+          const SizedBox(height: 4),
+          Text(
+              'Distância em pontos: quanto menor, mais próximas as estimativas.',
+              style: Theme.of(context).textTheme.bodySmall),
 
           // ── Stats: Ataque / Defesa / Físico ──────────────────────────────
+          if (widget.showCoverage &&
+              opt.participantsEvaluated != null &&
+              opt.participantsWithRoleRatings != null &&
+              opt.participantsWithRoleHistory != null) ...[
+            const SizedBox(height: 8),
+            Text(
+                'Dados para o sorteio: ${opt.participantsWithRoleRatings}/${opt.participantsEvaluated} com notas completas · ${opt.participantsWithRoleHistory}/${opt.participantsEvaluated} com pelo menos 3 partidas na função.',
+                style: Theme.of(context).textTheme.bodySmall),
+          ],
           if (opt.attackDiff != null ||
               opt.defenseDiff != null ||
               opt.physicalDiff != null) ...[
@@ -2755,35 +2801,27 @@ class _DiffChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGood = value < 0.05;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: isDark
-            ? (isGood
-                ? AppColors.emerald500.withValues(alpha: 0.15)
-                : AppColors.amber500.withValues(alpha: 0.15))
-            : (isGood ? AppColors.emerald50 : AppColors.amber50),
+        color: isDark ? AppColors.slate800 : AppColors.slate50,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isGood ? AppColors.emerald200 : AppColors.amber200,
+          color: isDark ? AppColors.slate700 : AppColors.slate200,
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Diff',
-              style: TextStyle(
-                  fontSize: 11,
-                  color:
-                      isGood ? AppColors.emerald700 : AppColors.warningLight)),
+          const Text('Distância',
+              style: TextStyle(fontSize: 11, color: AppColors.slate400)),
           const SizedBox(width: 4),
           Text(
             value.toStringAsFixed(3),
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: isGood ? AppColors.emerald700 : AppColors.warningLight,
+              color: isDark ? AppColors.onDark : AppColors.lightText,
             ),
           ),
         ],

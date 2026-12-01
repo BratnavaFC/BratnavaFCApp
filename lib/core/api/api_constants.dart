@@ -222,6 +222,8 @@ class ApiConstants {
       '/api/Matches/group/$groupId/$id/start';
   static String matchEnd(String groupId, String id) =>
       '/api/Matches/group/$groupId/$id/end';
+  static String matchClock(String groupId, String id) =>
+      '/api/Matches/group/$groupId/$id/clock';
   static String matchVote(String groupId, String id) =>
       '/api/Matches/group/$groupId/$id/vote';
   static String matchScore(String groupId, String id) =>

@@ -621,12 +621,18 @@ class ChampionshipDrawOption {
     required this.unassignedPlayerIds,
     required this.teamStrengths,
     required this.strengthDifference,
+    this.participantsWithRoleHistory,
+    this.participantsWithRoleRatings,
+    this.participantsEvaluated,
   });
 
   final List<DefineChampionshipTeam> teams;
   final List<String> unassignedPlayerIds;
   final List<double> teamStrengths;
   final double strengthDifference;
+  final int? participantsWithRoleHistory;
+  final int? participantsWithRoleRatings;
+  final int? participantsEvaluated;
 
   factory ChampionshipDrawOption.fromJson(Map<String, dynamic> json) =>
       ChampionshipDrawOption(
@@ -641,6 +647,11 @@ class ChampionshipDrawOption {
             .toList(growable: false),
         strengthDifference:
             (json['strengthDifference'] as num?)?.toDouble() ?? 0,
+        participantsWithRoleHistory:
+            (json['participantsWithRoleHistory'] as num?)?.toInt(),
+        participantsWithRoleRatings:
+            (json['participantsWithRoleRatings'] as num?)?.toInt(),
+        participantsEvaluated: (json['participantsEvaluated'] as num?)?.toInt(),
       );
 }
 

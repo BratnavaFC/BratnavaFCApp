@@ -597,20 +597,21 @@ class _PlayerIdentityCard extends ConsumerWidget {
                           if (seasons?.current?.isPreSeason == true)
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
+                                horizontal: 8,
+                                vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.amber50,
+                                color: theme.colorScheme.onSurfaceVariant
+                                    .withValues(alpha: 0.07),
                                 borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: AppColors.amber500),
                               ),
-                              child: const Text(
-                                'PRÉ-TEMPORADA',
+                              child: Text(
+                                'Pré-temporada',
                                 style: TextStyle(
-                                  color: AppColors.amber900,
+                                  color: theme.colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.72),
                                   fontSize: 10,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -1949,17 +1950,24 @@ class _DashboardLoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        SizedBox(
-          width: 28,
-          height: 28,
-          child: CircularProgressIndicator(strokeWidth: 2.5),
-        ),
-        SizedBox(height: 16),
-        Text('Carregando sua patota...'),
-      ],
+    return const SizedBox(
+      width: double.infinity,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+          SizedBox(height: 16),
+          Text(
+            'Carregando sua patota...',
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
     );
   }
 }

@@ -23,6 +23,7 @@ import '../../../../shared/presentation/widgets/user_profile_link.dart';
 import '../../../../core/share/share_links.dart';
 import '../../../group_spreadsheets/group_spreadsheets.dart';
 import '../../../group_spreadsheets/presentation/spreadsheet_widgets.dart';
+import '../../domain/entities/goalkeeper_ratings.dart';
 
 extension _FirstOrNullExt<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;
@@ -47,6 +48,9 @@ class _PlayerDto {
   final int? attackRating;
   final int? defenseRating;
   final int? overallRating; // displayed as "Físico"
+  final int? footworkRating;
+  final int? reflexRating;
+  final int? positioningRating;
 
   const _PlayerDto({
     required this.id,
@@ -62,6 +66,9 @@ class _PlayerDto {
     this.attackRating,
     this.defenseRating,
     this.overallRating,
+    this.footworkRating,
+    this.reflexRating,
+    this.positioningRating,
   });
 
   /// Computed overall: average of the three ratings, or null if none set.
@@ -74,21 +81,27 @@ class _PlayerDto {
     return vals.reduce((x, y) => x + y) / vals.length;
   }
 
-  factory _PlayerDto.fromJson(Map<String, dynamic> j) => _PlayerDto(
-        id: j['id'] as String? ?? '',
-        userId: j['userId'] as String?,
-        userName: j['userName'] as String?,
-        photoUrl: j['photoUrl'] as String?,
-        name: j['name'] as String? ?? '',
-        skillPoints: j['skillPoints'] as int? ?? 0,
-        isGoalkeeper: j['isGoalkeeper'] as bool? ?? false,
-        isGuest: j['isGuest'] as bool? ?? false,
-        status: j['status'] as int? ?? 1,
-        guestStarRating: j['guestStarRating'] as int?,
-        attackRating: j['attackRating'] as int?,
-        defenseRating: j['defenseRating'] as int?,
-        overallRating: j['overallRating'] as int?,
-      );
+  factory _PlayerDto.fromJson(Map<String, dynamic> j) {
+    final goalkeeper = GoalkeeperRatings.fromJson(j);
+    return _PlayerDto(
+      id: j['id'] as String? ?? '',
+      userId: j['userId'] as String?,
+      userName: j['userName'] as String?,
+      photoUrl: j['photoUrl'] as String?,
+      name: j['name'] as String? ?? '',
+      skillPoints: j['skillPoints'] as int? ?? 0,
+      isGoalkeeper: j['isGoalkeeper'] as bool? ?? false,
+      isGuest: j['isGuest'] as bool? ?? false,
+      status: j['status'] as int? ?? 1,
+      guestStarRating: j['guestStarRating'] as int?,
+      attackRating: j['attackRating'] as int?,
+      defenseRating: j['defenseRating'] as int?,
+      overallRating: j['overallRating'] as int?,
+      footworkRating: goalkeeper.footwork,
+      reflexRating: goalkeeper.reflex,
+      positioningRating: goalkeeper.positioning,
+    );
+  }
 }
 
 /// GUIDs chegam com caixa e chaves diferentes conforme o endpoint que os
@@ -2322,8 +2335,19 @@ class _RatingListRow extends StatelessWidget {
 
   /// Só entram os atributos definidos — "Geral 9 · Ataque —" seria ruído.
   String get _attrs {
+    if (player.isGoalkeeper) {
+      final goalkeeping = <String>[
+        if (player.footworkRating != null) 'Pés ${player.footworkRating}',
+        if (player.reflexRating != null) 'Reflexo ${player.reflexRating}',
+        if (player.positioningRating != null)
+          'Posição ${player.positioningRating}',
+      ];
+      return goalkeeping.isEmpty
+          ? 'Sem avaliação de goleiro'
+          : goalkeeping.join(' · ');
+    }
     final parts = <String>[
-      if (player.overallRating != null) 'Geral ${player.overallRating}',
+      if (player.overallRating != null) 'Físico ${player.overallRating}',
       if (player.attackRating != null) 'Ataque ${player.attackRating}',
       if (player.defenseRating != null) 'Defesa ${player.defenseRating}',
     ];
@@ -2333,7 +2357,16 @@ class _RatingListRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final avg = player.computedOverall;
+    final goalkeeping = [
+      player.footworkRating,
+      player.reflexRating,
+      player.positioningRating
+    ].whereType<int>().toList();
+    final avg = player.isGoalkeeper
+        ? (goalkeeping.isEmpty
+            ? null
+            : goalkeeping.reduce((a, b) => a + b) / goalkeeping.length)
+        : player.computedOverall;
 
     return InkWell(
       onTap: onTap,
@@ -3822,6 +3855,9 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
   int? _attackRating;
   int? _defenseRating;
   int? _overallRating;
+  int? _footworkRating;
+  int? _reflexRating;
+  int? _positioningRating;
   // guest rating
   int? _starRating;
   bool _loading = false;
@@ -3830,17 +3866,28 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
   String? _err;
 
   bool get _hasAnyRating =>
-      _attackRating != null || _defenseRating != null || _overallRating != null;
+      _attackRating != null ||
+      _defenseRating != null ||
+      _overallRating != null ||
+      _footworkRating != null ||
+      _reflexRating != null ||
+      _positioningRating != null;
 
   /// Média dos atributos **definidos** — mesma regra do `computeOverall` do
   /// site e do `computedOverall` do DTO. Dividir sempre por três puniria quem
   /// só teve um atributo avaliado.
   double? get _currentAverage {
-    final vals = [
-      if (_overallRating != null) _overallRating!,
-      if (_attackRating != null) _attackRating!,
-      if (_defenseRating != null) _defenseRating!,
-    ];
+    final vals = _isGoalkeeper
+        ? [
+            if (_footworkRating != null) _footworkRating!,
+            if (_reflexRating != null) _reflexRating!,
+            if (_positioningRating != null) _positioningRating!,
+          ]
+        : [
+            if (_overallRating != null) _overallRating!,
+            if (_attackRating != null) _attackRating!,
+            if (_defenseRating != null) _defenseRating!,
+          ];
     if (vals.isEmpty) return null;
     return vals.reduce((a, b) => a + b) / vals.length;
   }
@@ -3849,6 +3896,9 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
         _attackRating = null;
         _defenseRating = null;
         _overallRating = null;
+        _footworkRating = null;
+        _reflexRating = null;
+        _positioningRating = null;
       });
 
   @override
@@ -3861,6 +3911,9 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
     _attackRating = widget.player.attackRating;
     _defenseRating = widget.player.defenseRating;
     _overallRating = widget.player.overallRating;
+    _footworkRating = widget.player.footworkRating;
+    _reflexRating = widget.player.reflexRating;
+    _positioningRating = widget.player.positioningRating;
     _starRating = widget.player.guestStarRating;
   }
 
@@ -3920,6 +3973,13 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
           dto['defenseRating'] = _defenseRating;
           dto['overallRating'] = _overallRating;
         }
+        if (widget.section == _EditSection.ratings) {
+          dto.addAll(GoalkeeperRatings(
+            footwork: _footworkRating,
+            reflex: _reflexRating,
+            positioning: _positioningRating,
+          ).toUpdateJson());
+        }
       }
 
       await widget.onSaved(dto);
@@ -3932,6 +3992,43 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
       }
     }
   }
+
+  List<Widget> _goalkeeperFields(bool isDark) => [
+        _FieldLabel('Goleiro', isDark: isDark),
+        const SizedBox(height: 8),
+        _RatingSlider(
+          label: 'Jogo com os pés',
+          icon: '⚽',
+          description: 'Passe, saída de bola e apoio à equipe.',
+          color: AppColors.info,
+          value: _footworkRating,
+          disabled: _loading,
+          isDark: isDark,
+          onChanged: (v) => setState(() => _footworkRating = v),
+        ),
+        const SizedBox(height: 10),
+        _RatingSlider(
+          label: 'Reflexo',
+          icon: '🧤',
+          description: 'Reação e defesas em lances rápidos.',
+          color: AppColors.info,
+          value: _reflexRating,
+          disabled: _loading,
+          isDark: isDark,
+          onChanged: (v) => setState(() => _reflexRating = v),
+        ),
+        const SizedBox(height: 10),
+        _RatingSlider(
+          label: 'Posicionamento',
+          icon: '🥅',
+          description: 'Leitura de jogo e ocupação do espaço no gol.',
+          color: AppColors.info,
+          value: _positioningRating,
+          disabled: _loading,
+          isDark: isDark,
+          onChanged: (v) => setState(() => _positioningRating = v),
+        ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -4015,6 +4112,8 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
                     ],
                     // Avaliação: ratings para mensalistas, estrelas para
                     // convidados. Na seção de cadastro ela não aparece.
+                    if (isRatings && _isGoalkeeper)
+                      ..._goalkeeperFields(isDark),
                     if (isRatings && !_isGuest) ...[
                       const SizedBox(height: 16),
                       // Média atual + "Limpar avaliações", como no protótipo.
@@ -4025,15 +4124,12 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
                             _hasAnyRating && !_loading ? _clearRatings : null,
                       ),
                       const SizedBox(height: 12),
-                      // Ordem e rótulos do protótipo: Geral vem primeiro.
-                      // `overallRating` é o "Geral" — o site o rotula como
-                      // "Físico", mas é o mesmo campo, e a média de exibição
-                      // na lista já o trata como um dos três atributos.
+                      _FieldLabel('Jogador de linha', isDark: isDark),
+                      const SizedBox(height: 8),
                       _RatingSlider(
-                        label: 'Geral',
+                        label: 'Físico',
                         icon: '⭐',
-                        description:
-                            'Visão geral do jogador e peso principal no equilíbrio.',
+                        description: 'Força e resistência na linha.',
                         color: AppColors.warning,
                         value: _overallRating,
                         disabled: _loading,
@@ -4064,8 +4160,6 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
                         isDark: isDark,
                         onChanged: (v) => setState(() => _defenseRating = v),
                       ),
-                      const SizedBox(height: 12),
-                      _RatingsFootnote(isDark: isDark),
                     ] else if (isRatings) ...[
                       const SizedBox(height: 16),
                       _FieldLabel('Nível estimado (estrelas)', isDark: isDark),
@@ -4075,6 +4169,21 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
                         disabled: _loading,
                         onChanged: (v) => setState(() => _starRating = v),
                       ),
+                    ],
+                    if (isRatings) ...[
+                      if (_isGuest) ...[
+                        const SizedBox(height: 12),
+                        _RatingsHeader(
+                          average: _currentAverage,
+                          isDark: isDark,
+                          onClear:
+                              _hasAnyRating && !_loading ? _clearRatings : null,
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      if (!_isGoalkeeper) ..._goalkeeperFields(isDark),
+                      const SizedBox(height: 12),
+                      _RatingsFootnote(isDark: isDark),
                     ],
                   ],
                   if (_err != null) ...[

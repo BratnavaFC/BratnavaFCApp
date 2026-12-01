@@ -130,6 +130,32 @@ class _ChampionshipDrawPanelState extends ConsumerState<ChampionshipDrawPanel> {
       });
 
   Future<void> _generate() async {
+    if (_includeGoalkeepers && (_strategy == 3 || _strategy == 5)) {
+      final goalkeepers =
+          _details.confirmedPlayers.where((p) => p.isGoalkeeper).toList();
+      if (goalkeepers.length > _teamCount) {
+        _snack(
+            'Há mais goleiros que times. Ajuste as funções antes do sorteio.');
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                title: const Text('Confirmar funções'),
+                content: Text(goalkeepers.isEmpty
+                    ? 'Nenhum goleiro está selecionado. Confira as funções antes de sortear.'
+                    : 'Goleiros selecionados: ${goalkeepers.map((p) => p.name).join(', ')}. Os demais serão considerados jogadores de linha.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Revisar')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Confirmar e sortear'))
+                ],
+              ));
+      if (confirmed != true || !mounted) return;
+    }
     final draw = await widget.notifier.drawTeamOptions(
       teamCount: _teamCount,
       strategyType: _strategy,
@@ -401,8 +427,8 @@ class _ChampionshipDrawPanelState extends ConsumerState<ChampionshipDrawPanel> {
                       )
                     else if (_strategy != 1)
                       Text(
-                        'Diferença de força: '
-                        '${(option.strengthDifference * 100).toStringAsFixed(0)}%',
+                        'Distância de força: '
+                        '${option.strengthDifference.toStringAsFixed(2)} pontos · menor é mais próximo',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                   ],
@@ -417,6 +443,15 @@ class _ChampionshipDrawPanelState extends ConsumerState<ChampionshipDrawPanel> {
               ),
             ],
           ),
+          if ((_strategy == 3 || _strategy == 5) &&
+              option.participantsEvaluated != null &&
+              option.participantsWithRoleRatings != null &&
+              option.participantsWithRoleHistory != null) ...[
+            const SizedBox(height: 8),
+            Text(
+                'Dados para o sorteio: ${option.participantsWithRoleRatings}/${option.participantsEvaluated} com notas completas · ${option.participantsWithRoleHistory}/${option.participantsEvaluated} com pelo menos 3 partidas na função.',
+                style: Theme.of(context).textTheme.bodySmall),
+          ],
           const SizedBox(height: 8),
           SwappableTeams(
             key: ValueKey('option-teams-$_selected'),

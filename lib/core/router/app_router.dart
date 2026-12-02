@@ -52,6 +52,7 @@ import '../share/pending_share_link.dart';
 import '../share/share_links.dart';
 import '../../features/group_spreadsheets/presentation/group_spreadsheets_page.dart';
 import '../onboarding/new_group_tour_storage.dart';
+import '../analytics/clarity_route_observer.dart';
 
 // ── Placeholder para rotas ainda não implementadas ────────────────────────────
 class _PlaceholderPage extends StatelessWidget {
@@ -216,11 +217,13 @@ final routerProvider = Provider<GoRouter>((ref) {
   final navigatorKey = ref.watch(navigatorKeyProvider);
   final authListenable = _SessionListenable(ref);
   final pendingShare = PendingShareLink();
+  final clarityObserver = ClarityRouteObserver();
 
   return GoRouter(
     navigatorKey: navigatorKey,
     refreshListenable: authListenable,
     initialLocation: '/splash',
+    observers: [clarityObserver],
     redirect: (context, state) {
       final session = ref.read(sessionProvider);
       final path = state.uri.path;
@@ -367,6 +370,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── App shell ─────────────────────────────────────────────────
       ShellRoute(
         builder: (_, __, child) => ShellPage(child: child),
+        observers: [clarityObserver],
         routes: [
           GoRoute(
             path: '/app',

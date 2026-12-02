@@ -217,13 +217,11 @@ final routerProvider = Provider<GoRouter>((ref) {
   final navigatorKey = ref.watch(navigatorKeyProvider);
   final authListenable = _SessionListenable(ref);
   final pendingShare = PendingShareLink();
-  final clarityObserver = ClarityRouteObserver();
-
   return GoRouter(
     navigatorKey: navigatorKey,
     refreshListenable: authListenable,
     initialLocation: '/splash',
-    observers: [clarityObserver],
+    observers: [ClarityRouteObserver()],
     redirect: (context, state) {
       final session = ref.read(sessionProvider);
       final path = state.uri.path;
@@ -370,7 +368,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── App shell ─────────────────────────────────────────────────
       ShellRoute(
         builder: (_, __, child) => ShellPage(child: child),
-        observers: [clarityObserver],
+        observers: [ClarityRouteObserver()],
         routes: [
           GoRoute(
             path: '/app',

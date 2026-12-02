@@ -1878,6 +1878,7 @@ class _GroupContentState extends State<_GroupContent> {
             activePlayerId: activePlayerId,
             isAdminHere: isAdminHere,
             isDark: isDark,
+            icons: icons,
             onEdit: onEditRatings,
           ),
         ],
@@ -2192,6 +2193,7 @@ class _RatingsTab extends StatefulWidget {
   final String activePlayerId;
   final bool isAdminHere;
   final bool isDark;
+  final GroupIcons icons;
   final void Function(_PlayerDto) onEdit;
 
   const _RatingsTab({
@@ -2199,6 +2201,7 @@ class _RatingsTab extends StatefulWidget {
     required this.activePlayerId,
     required this.isAdminHere,
     required this.isDark,
+    required this.icons,
     required this.onEdit,
   });
 
@@ -2297,6 +2300,7 @@ class _RatingsTabState extends State<_RatingsTab> {
             _RatingListRow(
               player: todos[i],
               isDark: isDark,
+              icons: widget.icons,
               onTap: widget.isAdminHere ? () => widget.onEdit(todos[i]) : null,
             ),
           ],
@@ -2318,11 +2322,13 @@ class _RatingsTabState extends State<_RatingsTab> {
 class _RatingListRow extends StatelessWidget {
   final _PlayerDto player;
   final bool isDark;
+  final GroupIcons icons;
   final VoidCallback? onTap;
 
   const _RatingListRow({
     required this.player,
     required this.isDark,
+    required this.icons,
     this.onTap,
   });
 
@@ -2410,18 +2416,44 @@ class _RatingListRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  UserProfileLink(
-                    userId: player.userId,
-                    child: Text(
-                      player.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? AppColors.onDark : AppColors.lightText,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: UserProfileLink(
+                          userId: player.userId,
+                          child: Text(
+                            player.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppColors.onDark
+                                  : AppColors.lightText,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 5),
+                      Semantics(
+                        label: player.isGoalkeeper
+                            ? 'Goleiro'
+                            : 'Jogador de linha',
+                        child: ExcludeSemantics(
+                          child: renderGroupIcon(
+                            player.isGoalkeeper
+                                ? icons.goalkeeper
+                                : icons.player,
+                            size: 14,
+                            color: isDark
+                                ? AppColors.darkTextSecondary
+                                : AppColors.lightTextSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 3),
                   Text(

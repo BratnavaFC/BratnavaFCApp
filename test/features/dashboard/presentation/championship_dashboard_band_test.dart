@@ -54,7 +54,8 @@ void main() {
     await pump(tester, ChampionshipStatus.acceptation);
 
     expect(find.text('9 confirmados · presença aberta'), findsOneWidget);
-    expect(find.text('Presença confirmada'), findsOneWidget);
+    expect(find.text('Você confirmou presença'), findsOneWidget);
+    expect(find.text('✓ Vou'), findsOneWidget);
     expect(find.text('Não vou'), findsOneWidget);
     expect(find.text('9'), findsOneWidget); // 9 confirmados no cenário
   });

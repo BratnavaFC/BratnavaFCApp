@@ -90,34 +90,41 @@ class _AppTopBarState extends ConsumerState<AppTopBar> {
       automaticallyImplyLeading: false,
       titleSpacing: 12,
       // ── LEFT: identidade institucional ───────────────────────────
-      title: Row(
-        children: [
-          Semantics(
-            image: true,
-            label: 'PatotasApp',
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.asset(
-                'assets/images/logo_app_icon.png',
-                width: 34,
-                height: 34,
-                fit: BoxFit.cover,
+      title: Semantics(
+        button: true,
+        label: 'PatotasApp, ir para o dashboard',
+        onTap: () => context.go('/app'),
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: () => context.go('/app'),
+          borderRadius: BorderRadius.circular(10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset(
+                  'assets/images/logo_app_icon.png',
+                  width: 34,
+                  height: 34,
+                  fit: BoxFit.cover,
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  'PatotasApp',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              'PatotasApp',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                  ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
+        ),
       ),
       // ── RIGHT: tema + notificações + botão de usuário ────────────
       actions: const [

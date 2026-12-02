@@ -37,6 +37,7 @@ import '../../../player_history/presentation/providers/player_history_provider.d
 import '../../../polls/presentation/providers/polls_provider.dart';
 import '../../../seasons/presentation/providers/seasons_provider.dart';
 import '../providers/dashboard_provider.dart';
+import '../widgets/presence_response_buttons.dart';
 
 class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
@@ -158,7 +159,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              accept ? 'Presença confirmada.' : 'Ausência informada.',
+              'Resposta enviada.',
             ),
           ),
         );
@@ -958,76 +959,20 @@ class _NextMatchBandState extends State<_NextMatchBand> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          if (canRespond)
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: FilledButton.icon(
-                    onPressed: responding || response == InviteResponse.waiting
-                        ? null
-                        : onAccept,
-                    icon: responding
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check_rounded, size: 18),
-                    label: Text(
-                      response == InviteResponse.accepted
-                          ? 'Presença confirmada'
-                          : response == InviteResponse.waiting
-                              ? 'Na lista de espera'
-                              : 'Confirmar presença',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // O protótipo dá menos peso ao "Não vou": grid 2.3fr / .85fr.
-                // Confirmar é a ação principal e ocupa quase o triplo.
-                Expanded(
-                  flex: 0,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 96),
-                    child: OutlinedButton(
-                      onPressed: responding ? null : onDecline,
-                      style: OutlinedButton.styleFrom(
-                        // No tema claro o protótipo troca este botão para o
-                        // fundo do card — sobre a faixa escura ele fica claro:
-                        //   [data-theme="white"] .proto-presence-decline{
-                        //     background:var(--bg-card); color:var(--text-secondary) }
-                        foregroundColor: response == InviteResponse.declined
-                            ? AppColors.onDark
-                            : (Theme.of(context).brightness == Brightness.dark
-                                ? AppColors.darkTextSecondary
-                                : AppColors.lightTextSecondary),
-                        backgroundColor: response == InviteResponse.declined
-                            ? AppColors.dangerOf(Theme.of(context).brightness)
-                            : (Theme.of(context).brightness == Brightness.dark
-                                ? AppColors.darkSubtle
-                                : AppColors.lightCard),
-                        side: BorderSide(
-                          color: response == InviteResponse.declined
-                              ? AppColors.dangerOf(
-                                  Theme.of(context).brightness,
-                                )
-                              : Theme.of(context).colorScheme.outline,
-                        ),
-                        overlayColor: response == InviteResponse.declined
-                            ? AppColors.onDark.withValues(alpha: 0.12)
-                            : AppColors.dangerOf(
-                                Theme.of(context).brightness,
-                              ).withValues(alpha: 0.08),
-                      ),
-                      child: Text(response == InviteResponse.waiting
-                          ? 'Sair da fila'
-                          : 'Não vou'),
-                    ),
-                  ),
-                ),
-              ],
+          if (canRespond) ...[
+            const SizedBox(height: 14),
+            PresenceResponseButtons(
+              state: switch (response) {
+                InviteResponse.accepted => PresenceResponseState.accepted,
+                InviteResponse.declined => PresenceResponseState.declined,
+                InviteResponse.waiting => PresenceResponseState.waiting,
+                _ => PresenceResponseState.pending,
+              },
+              responding: responding,
+              onAccept: onAccept,
+              onDecline: onDecline,
             ),
+          ],
           // Depois da aceitação não há botão de abrir: o cabeçalho do card já
           // é tocável e leva para a partida, então o botão só repetia a ação
           // ocupando uma faixa inteira.
@@ -2295,43 +2240,17 @@ class _ChampionshipDashboardBandState
           ),
           if (canRespond) ...[
             const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: FilledButton.icon(
-                    onPressed:
-                        _responding ? null : () => _respond(accept: true),
-                    icon: _responding
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check_rounded, size: 18),
-                    label: Text(
-                      response == ChampionshipInviteResponse.accepted
-                          ? 'Presença confirmada'
-                          : 'Confirmar presença',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 96),
-                  child: OutlinedButton(
-                    onPressed:
-                        _responding ? null : () => _respond(accept: false),
-                    style: response == ChampionshipInviteResponse.rejected
-                        ? OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.onDark,
-                            backgroundColor: AppColors.dangerOf(
-                                Theme.of(context).brightness),
-                          )
-                        : null,
-                    child: const Text('Não vou'),
-                  ),
-                ),
-              ],
+            PresenceResponseButtons(
+              state: switch (response) {
+                ChampionshipInviteResponse.accepted =>
+                  PresenceResponseState.accepted,
+                ChampionshipInviteResponse.rejected =>
+                  PresenceResponseState.declined,
+                _ => PresenceResponseState.pending,
+              },
+              responding: _responding,
+              onAccept: () => _respond(accept: true),
+              onDecline: () => _respond(accept: false),
             ),
           ],
           if (status == ChampionshipStatus.postGame && details.canVote) ...[
@@ -2591,37 +2510,62 @@ class _DashboardAgendaCarouselState extends State<DashboardAgendaCarousel> {
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
               tooltip: 'Anterior',
-              visualDensity: VisualDensity.compact,
               onPressed: index > 0 ? () => _go(-1) : null,
               icon: const Icon(Icons.chevron_left_rounded),
             ),
-            for (var i = 0; i < count; i++)
-              Container(
-                width: i == index ? 18 : 7,
-                height: 7,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(
-                  color: i == index
-                      ? AppColors.accent
-                      : context.appTextSecondary.withValues(alpha: .35),
-                  borderRadius: BorderRadius.circular(99),
+            const SizedBox(width: 8),
+            Semantics(
+              liveRegion: true,
+              label: 'Agenda, item ${index + 1} de $count',
+              child: ExcludeSemantics(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${index + 1} de $count',
+                      key: const ValueKey('agenda-position'),
+                      style: TextStyle(
+                        color: context.appTextSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (count <= 7) ...[
+                      const SizedBox(height: 5),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < count; i++)
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              width: i == index ? 18 : 7,
+                              height: 7,
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              decoration: BoxDecoration(
+                                color: i == index
+                                    ? AppColors.accent
+                                    : context.appTextSecondary
+                                        .withValues(alpha: .35),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            const SizedBox(width: 6),
-            Text(
-              '${index + 1} de $count',
-              key: const ValueKey('agenda-position'),
-              style: TextStyle(color: context.appTextSecondary, fontSize: 12),
             ),
+            const SizedBox(width: 8),
             IconButton(
               tooltip: 'Próximo',
-              visualDensity: VisualDensity.compact,
               onPressed: index < count - 1 ? () => _go(1) : null,
               icon: const Icon(Icons.chevron_right_rounded),
             ),

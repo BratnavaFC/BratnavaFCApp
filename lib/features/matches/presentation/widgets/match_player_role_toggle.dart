@@ -53,14 +53,12 @@ class MatchPlayerRoleToggle extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Opacity(
-                      key: const Key('role-goalkeeper-icon'),
-                      opacity: isGoalkeeper ? 1 : 0.42,
-                      child: renderGroupIcon(
-                        icons.goalkeeper,
-                        size: 15,
-                        color: isGoalkeeper ? AppColors.emerald500 : inactive,
-                      )),
+                  _RoleIcon(
+                    key: const Key('role-goalkeeper-icon'),
+                    icon: icons.goalkeeper,
+                    opacity: isGoalkeeper ? 1 : 0.42,
+                    color: isGoalkeeper ? AppColors.emerald500 : inactive,
+                  ),
                   const SizedBox(width: 4),
                   AnimatedContainer(
                     key: const Key('match-player-role-switch'),
@@ -103,14 +101,11 @@ class MatchPlayerRoleToggle extends StatelessWidget {
                           ),
                   ),
                   const SizedBox(width: 4),
-                  Opacity(
+                  _RoleIcon(
                     key: const Key('role-field-player-icon'),
+                    icon: icons.player,
                     opacity: isGoalkeeper ? 0.42 : 1,
-                    child: renderGroupIcon(
-                      icons.player,
-                      size: 15,
-                      color: isGoalkeeper ? inactive : AppColors.emerald500,
-                    ),
+                    color: isGoalkeeper ? inactive : AppColors.emerald500,
                   ),
                 ],
               ),
@@ -120,4 +115,37 @@ class MatchPlayerRoleToggle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Usa a mesma caixa para emojis, letras e ícones em Android e iOS.
+class _RoleIcon extends StatelessWidget {
+  const _RoleIcon(
+      {super.key,
+      required this.icon,
+      required this.opacity,
+      required this.color});
+
+  final String icon;
+  final double opacity;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 18,
+        height: 16,
+        child: Opacity(
+          opacity: opacity,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: DefaultTextStyle.merge(
+                style: const TextStyle(
+                    height: 1,
+                    leadingDistribution: TextLeadingDistribution.even),
+                child: renderGroupIcon(icon, size: 15, color: color),
+              ),
+            ),
+          ),
+        ),
+      );
 }

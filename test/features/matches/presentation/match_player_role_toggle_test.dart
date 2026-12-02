@@ -71,4 +71,38 @@ void main() {
 
     expect(taps, 0);
   });
+
+  testWidgets('mantém os ícones centrados na faixa no iOS com texto ampliado',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.iOS),
+      home: Scaffold(
+        body: Center(
+          child: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: SizedBox(
+              height: 24,
+              child: MatchPlayerRoleToggle(
+                playerName: 'Artur',
+                isGoalkeeper: true,
+                icons: GroupIcons.defaults,
+                busy: false,
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    final goalkeeper =
+        tester.getRect(find.byKey(const Key('role-goalkeeper-icon')));
+    final field =
+        tester.getRect(find.byKey(const Key('role-field-player-icon')));
+    final track =
+        tester.getRect(find.byKey(const Key('match-player-role-switch')));
+    expect(goalkeeper.center.dy, closeTo(track.center.dy, 0.1));
+    expect(field.center.dy, closeTo(track.center.dy, 0.1));
+    expect(tester.takeException(), isNull);
+  });
 }

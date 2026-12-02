@@ -1,3 +1,4 @@
+import 'package:clarity_flutter/clarity_flutter.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -26,12 +27,20 @@ void main() async {
 
   final prefs = results[1] as SharedPreferences;
 
+  final clarityConfig = ClarityConfig(
+    projectId: 'zmseqzvmzo',
+    logLevel: LogLevel.None,
+  );
+
   runApp(
-    ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-      ],
-      child: const App(),
+    ClarityWidget(
+      clarityConfig: clarityConfig,
+      app: ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+        ],
+        child: const App(),
+      ),
     ),
   );
 }

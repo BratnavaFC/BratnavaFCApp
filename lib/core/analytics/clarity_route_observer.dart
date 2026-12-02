@@ -41,8 +41,10 @@ class ClarityRouteObserver extends NavigatorObserver {
 
   void _track(Route<dynamic>? route) {
     if (route == null) return;
-    final path = route.settings.name;
-    if (path == null || path.isEmpty) return;
+    final raw = route.settings.name;
+    if (raw == null || raw.isEmpty) return;
+    // GoRouter coloca a URI completa (com query params) em settings.name.
+    final path = Uri.tryParse(raw)?.path ?? raw;
     final screen = _screenNames[path] ?? _resolveParam(path);
     if (screen != null) Clarity.setCurrentScreenName(screen);
   }

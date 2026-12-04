@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../../core/api/api_constants.dart';
 import '../../../../core/constants/feature_flags.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/presentation/widgets/avatar_widget.dart';
@@ -31,6 +32,84 @@ class Step2AceitacaoPage extends ConsumerStatefulWidget {
 }
 
 class _Step2State extends ConsumerState<Step2AceitacaoPage> {
+  Future<void> _inviteLinkedGuest(String groupId, String matchId) async {
+    final dio = ref.read(dioProvider);
+    try {
+      final response = await dio.get(ApiConstants.groupById(groupId));
+      final body = response.data as Map;
+      final group = (body['data'] ?? body) as Map;
+      final guests = ((group['players'] ?? []) as List)
+          .whereType<Map>()
+          .where((p) =>
+              p['isGuest'] == true &&
+              p['guestHasGroupAccess'] == true &&
+              p['userId'] != null &&
+              p['status'] == 1)
+          .toList();
+      if (!mounted) return;
+      final existing = [
+        ...ref.read(matchNotifierProvider).acceptedPlayers,
+        ...ref.read(matchNotifierProvider).rejectedPlayers,
+        ...ref.read(matchNotifierProvider).waitingPlayers,
+      ].map((p) => p.playerId).toSet();
+      await showModalBottomSheet<void>(
+          context: context,
+          useSafeArea: true,
+          builder: (ctx) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const ListTile(title: Text('Convidar jogadores')),
+                if (guests.isEmpty)
+                  const ListTile(
+                      title: Text('Nenhum convidado com acesso à patota.')),
+                Flexible(
+                    child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: guests.length,
+                        itemBuilder: (ctx, i) {
+                          final guest = guests[i];
+                          final id = guest['id'].toString();
+                          final already = existing.contains(id);
+                          return ListTile(
+                              title: Text(guest['name']?.toString() ?? ''),
+                              trailing: TextButton(
+                                  onPressed: already
+                                      ? null
+                                      : () async {
+                                          try {
+                                            await dio.post(
+                                                '/api/Matches/group/$groupId/$matchId/guests/$id/invite');
+                                            if (ctx.mounted) Navigator.pop(ctx);
+                                            await ref
+                                                .read(matchNotifierProvider
+                                                    .notifier)
+                                                .refresh();
+                                            if (mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(const SnackBar(
+                                                      content: Text(
+                                                          'Convite enviado.')));
+                                            }
+                                          } catch (_) {
+                                            if (ctx.mounted) {
+                                              ScaffoldMessenger.of(ctx)
+                                                  .showSnackBar(const SnackBar(
+                                                      content: Text(
+                                                          'Não foi possível enviar o convite.')));
+                                            }
+                                          }
+                                        },
+                                  child: Text(
+                                      already ? 'Na partida' : 'Convidar')));
+                        })),
+              ])));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Não foi possível carregar os convidados.')));
+      }
+    }
+  }
+
   static const _tabAccepted = 'Aceitos';
   static const _tabRejected = 'Não aceitos';
   static const _tabPending = 'Pendentes';
@@ -307,6 +386,15 @@ class _Step2State extends ConsumerState<Step2AceitacaoPage> {
                     widget.linkedPollStrip!,
                   ],
                   if (isAdmin) ...[
+                    if ((s.matchId ?? '').isNotEmpty && gid.isNotEmpty)
+                      SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  _inviteLinkedGuest(gid, s.matchId!),
+                              icon: const Icon(Icons.send_outlined),
+                              label:
+                                  const Text('Convidar jogadores com conta'))),
                     const SizedBox(height: 12),
                     Align(
                       alignment: Alignment.centerRight,

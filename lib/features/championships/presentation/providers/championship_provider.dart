@@ -27,7 +27,13 @@ final championshipIsAdminProvider = Provider<bool>((ref) {
 });
 
 /// Jogador da patota para o seletor de convidado.
-typedef ChampionshipGroupPlayer = ({String id, String name, bool isGuest});
+typedef ChampionshipGroupPlayer = ({
+  String id,
+  String name,
+  bool isGuest,
+  bool hasAccount,
+  bool hasAccess
+});
 
 /// Jogadores da patota pelo mesmo `GET /api/Groups/{id}` que o team builder
 /// usa. O convidado do campeonato tem de ser jogador já cadastrado.
@@ -43,6 +49,8 @@ final championshipGroupPlayersProvider = FutureProvider.autoDispose
             id: (player['id'] ?? player['playerId'] ?? '').toString(),
             name: (player['name'] ?? player['playerName'] ?? '').toString(),
             isGuest: player['isGuest'] == true,
+            hasAccount: player['userId'] != null,
+            hasAccess: player['guestHasGroupAccess'] == true,
           ))
       .where((player) => player.id.isNotEmpty)
       .toList()

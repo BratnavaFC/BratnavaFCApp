@@ -6,6 +6,7 @@ import '../../../../shared/presentation/widgets/group_icon_renderer.dart';
 import '../../../auth/presentation/providers/account_store.dart';
 import '../../../championships/presentation/widgets/championship_live_game.dart';
 import '../../../group_settings/presentation/providers/group_settings_provider.dart';
+import '../../../replays/presentation/providers/replay_access_provider.dart';
 import '../../domain/goal_time.dart';
 import '../../domain/entities/match_models.dart';
 import '../providers/match_provider.dart';
@@ -246,6 +247,10 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
     final s = ref.watch(matchNotifierProvider);
     final acc = ref.watch(accountStoreProvider).activeAccount;
     final gid = acc?.activeGroupId ?? '';
+    final replayCapability = ref.watch(activeGroupReplayCapabilityProvider);
+    final hasReplayCapture = replayCapability.valueOrNull ?? false;
+    final goalActionsReady =
+        replayCapability.hasValue && !replayCapability.hasError;
     final icons =
         GroupIcons.from(ref.watch(groupSettingsProvider(gid)).valueOrNull);
 
@@ -321,22 +326,31 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
                         const SizedBox(height: 12),
                         _LiveActionsPanel(
                           publishingType: _publishingReplayType,
+                          hasReplayCapture: hasReplayCapture,
+                          replayCapabilityLoading:
+                              !goalActionsReady && !replayCapability.hasError,
+                          onRetryReplayCapability: replayCapability.hasError
+                              ? () => ref.invalidate(groupSettingsProvider(
+                                  ref.read(activeReplayGroupIdProvider)))
+                              : null,
                           teamAName: s.teamAColor?.name ?? 'Time A',
                           teamBName: s.teamBColor?.name ?? 'Time B',
                           teamAColor: s.teamAColor?.color,
                           teamBColor: s.teamBColor?.color,
-                          onGolA: s.mutating
+                          onGolA: s.mutating || !goalActionsReady
                               ? null
-                              : () => _openQuickGoalSheet(
-                                    allPlayers,
-                                    creditedTeam: 1,
-                                  ),
-                          onGolB: s.mutating
+                              : () => hasReplayCapture
+                                  ? _triggerReplay('GolTimeA',
+                                      eventTime: DateTime.now().toUtc())
+                                  : _openQuickGoalSheet(allPlayers,
+                                      creditedTeam: 1),
+                          onGolB: s.mutating || !goalActionsReady
                               ? null
-                              : () => _openQuickGoalSheet(
-                                    allPlayers,
-                                    creditedTeam: 2,
-                                  ),
+                              : () => hasReplayCapture
+                                  ? _triggerReplay('GolTimeB',
+                                      eventTime: DateTime.now().toUtc())
+                                  : _openQuickGoalSheet(allPlayers,
+                                      creditedTeam: 2),
                           onJogada: () => _triggerReplay('Jogada'),
                         ),
                         const SizedBox(height: 16),
@@ -1058,6 +1072,9 @@ class _GoalPlayerButton extends StatelessWidget {
 
 class _LiveActionsPanel extends StatelessWidget {
   final String? publishingType;
+  final bool hasReplayCapture;
+  final bool replayCapabilityLoading;
+  final VoidCallback? onRetryReplayCapability;
   final String teamAName;
   final String teamBName;
   final Color? teamAColor;
@@ -1068,6 +1085,9 @@ class _LiveActionsPanel extends StatelessWidget {
 
   const _LiveActionsPanel({
     required this.publishingType,
+    required this.hasReplayCapture,
+    required this.replayCapabilityLoading,
+    required this.onRetryReplayCapability,
     required this.teamAName,
     required this.teamBName,
     required this.teamAColor,
@@ -1111,7 +1131,13 @@ class _LiveActionsPanel extends StatelessWidget {
                           style: theme.textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w800)),
                       Text(
-                        'Toque no time, identifique o gol ou pule as etapas.',
+                        replayCapabilityLoading
+                            ? 'Verificando os recursos da patota...'
+                            : onRetryReplayCapability != null
+                                ? 'Não foi possível verificar os recursos da patota.'
+                                : hasReplayCapture
+                                    ? 'Toque no time para registrar o gol e pedir o replay.'
+                                    : 'Toque no time, identifique o gol ou pule as etapas.',
                         style: theme.textTheme.bodySmall,
                       ),
                     ],
@@ -1119,6 +1145,11 @@ class _LiveActionsPanel extends StatelessWidget {
                 ),
               ],
             ),
+            if (onRetryReplayCapability != null)
+              TextButton(
+                onPressed: onRetryReplayCapability,
+                child: const Text('Tentar novamente'),
+              ),
             const SizedBox(height: 14),
             Row(
               children: [

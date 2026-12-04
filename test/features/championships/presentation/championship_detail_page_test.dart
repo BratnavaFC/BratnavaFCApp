@@ -114,6 +114,9 @@ void main() {
 
     await tester.tap(find.text('Sortear times'));
     await tester.pumpAndSettle();
+    expect(find.text('Confirmar funções'), findsOneWidget);
+    await tester.tap(find.text('Confirmar e sortear'));
+    await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Opção 1 de 1'), findsOneWidget);
 

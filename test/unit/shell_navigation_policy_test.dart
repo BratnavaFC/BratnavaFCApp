@@ -24,6 +24,31 @@ void main() {
   });
 
   group('isShellMenuItemVisible', () {
+    test(
+        'convidado com patota acessa histórico, eventos e uniformes sem menus restritos',
+        () {
+      bool visible(String path) => isShellMenuItemVisible(
+          path: path, isAdmin: false, canSeeStats: true, isGroupGuest: true);
+      for (final path in [
+        '/app/player-history',
+        '/app/polls/events',
+        '/app/team-colors',
+        '/app/groups',
+        '/app/championships'
+      ]) {
+        expect(visible(path), isTrue, reason: path);
+      }
+      for (final path in [
+        '/app/visual-stats',
+        '/app/conquistas',
+        '/app/calendar',
+        '/app/absences',
+        '/app/polls/votes',
+        '/app/payments'
+      ]) {
+        expect(visible(path), isFalse, reason: path);
+      }
+    });
     test('oculta todos os menus administrativos de usuários comuns', () {
       for (final path in shellAdminOnlyMenuPaths) {
         expect(

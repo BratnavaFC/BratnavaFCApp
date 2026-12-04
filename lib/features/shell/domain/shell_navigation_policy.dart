@@ -52,7 +52,22 @@ bool isShellMenuItemVisible({
   String? groupId,
   bool canSeeReplays = false,
   bool canSeeApplicants = true,
+  bool isGroupGuest = false,
 }) {
+  if (isGroupGuest &&
+      !isAdmin &&
+      const {
+        '/app/visual-stats',
+        '/app/conquistas',
+        '/app/calendar',
+        '/app/absences',
+        '/app/polls/votes',
+        '/app/payments',
+        '/app/retrospectiva',
+        '/app/team-builder',
+      }.contains(path)) {
+    return false;
+  }
   if (shellAdminOnlyMenuPaths.contains(path) && !isAdmin) return false;
   if (path == '/app/applicants' && !canSeeApplicants) return false;
   if (path == '/app/replays' && !canSeeReplays) return false;

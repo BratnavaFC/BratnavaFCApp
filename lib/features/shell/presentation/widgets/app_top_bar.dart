@@ -988,7 +988,10 @@ class _PlayerTile extends StatelessWidget {
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
       ),
       subtitle: player.groupName.isNotEmpty
-          ? Text(player.groupName,
+          ? Text(
+              player.isGuest
+                  ? '${player.groupName} · Convidado'
+                  : player.groupName,
               style: TextStyle(
                   fontSize: 12,
                   color: isDark ? AppColors.slate500 : AppColors.slate400))

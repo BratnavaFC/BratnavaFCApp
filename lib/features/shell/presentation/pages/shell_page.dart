@@ -495,6 +495,7 @@ class _MoreSheet extends ConsumerWidget {
                           groupId: groupId,
                           canSeeReplays: canSeeReplays,
                           canSeeApplicants: canSeeApplicants,
+                          isGroupGuest: activePlayer?.isGuest ?? false,
                         ))) ...[
                       Text(
                         group.label.toUpperCase(),
@@ -517,6 +518,7 @@ class _MoreSheet extends ConsumerWidget {
                               groupId: groupId,
                               canSeeReplays: canSeeReplays,
                               canSeeApplicants: canSeeApplicants,
+                              isGroupGuest: activePlayer?.isGuest ?? false,
                             );
                           });
 

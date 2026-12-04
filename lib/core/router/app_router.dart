@@ -24,6 +24,7 @@ import '../../features/discovery/presentation/pages/discovery_group_profile_page
 import '../../features/discovery/presentation/pages/discovery_applicants_page.dart';
 import '../../features/discovery/presentation/pages/discovery_invitations_page.dart';
 import '../../features/group_settings/presentation/pages/group_settings_page.dart';
+import '../../features/group_settings/presentation/providers/group_settings_provider.dart';
 import '../../features/birthdays/presentation/pages/birthday_page.dart';
 import '../../features/shell/presentation/pages/shell_page.dart';
 import '../../features/shell/domain/shell_navigation_policy.dart';
@@ -486,8 +487,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/app/replays',
-            redirect: (_, __) =>
-                ref.read(activeGroupReplayUiProvider) ? null : '/app',
+            redirect: (_, __) async {
+              final groupId = ref.read(activeReplayGroupIdProvider);
+              if (groupId.isEmpty) return '/app';
+              try {
+                final settings =
+                    await ref.read(groupSettingsProvider(groupId).future);
+                return settings.replayCaptureEnabled ? null : '/app';
+              } catch (_) {
+                return '/app';
+              }
+            },
             builder: (_, __) => const ReplayVaultPage(),
           ),
           GoRoute(

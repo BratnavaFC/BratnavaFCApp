@@ -343,6 +343,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             username: username,
             photoUrl: profile?.photoUrl ?? activePlayer.photoUrl,
             isGoalkeeper: activePlayer.isGoalkeeper,
+            isGuest: activePlayer.isGuest,
             summary: summary,
             careerFirstPlayedAt: careerSummary?.firstPlayedAt,
             loading: historyAsync.isLoading || seasonsAsync.isLoading,
@@ -361,6 +362,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ),
           const SizedBox(height: 12),
           _ActionGrid(
+            isGroupGuest: activePlayer.isGuest,
             pendingPayments: pendingPayments,
             pendingPolls: pollsAsync.valueOrNull,
             registeredEvents: registeredEventsAsync.valueOrNull
@@ -374,12 +376,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             onStats: () => context.go('/app/visual-stats'),
           ),
           const SizedBox(height: 12),
-          _UpcomingEventsCard(
-            events: eventsAsync.valueOrNull ?? const [],
-            loading: eventsAsync.isLoading,
-            error: eventsAsync.hasError,
-            onOpenCalendar: () => context.go('/app/calendar'),
-          ),
+          if (!activePlayer.isGuest)
+            _UpcomingEventsCard(
+              events: eventsAsync.valueOrNull ?? const [],
+              loading: eventsAsync.isLoading,
+              error: eventsAsync.hasError,
+              onOpenCalendar: () => context.go('/app/calendar'),
+            ),
           const SizedBox(height: 12),
           PrototypeCard(
             onTap: () => context.go('/app/matches'),
@@ -424,6 +427,7 @@ class _PlayerIdentityCard extends ConsumerWidget {
   final String username;
   final String? photoUrl;
   final bool isGoalkeeper;
+  final bool isGuest;
   final PlayerHistorySummary? summary;
   final DateTime? careerFirstPlayedAt;
   final bool loading;
@@ -438,6 +442,7 @@ class _PlayerIdentityCard extends ConsumerWidget {
     required this.username,
     required this.photoUrl,
     required this.isGoalkeeper,
+    required this.isGuest,
     required this.summary,
     required this.careerFirstPlayedAt,
     required this.loading,
@@ -587,7 +592,9 @@ class _PlayerIdentityCard extends ConsumerWidget {
                             // partida do jogador. Assim, uma segunda temporada
                             // no mesmo ano avança corretamente o ordinal.
                             child: Text(
-                              '${seasons?.seasonOrdinalFor(careerFirstPlayedAt) ?? 1}ª temporada',
+                              isGuest
+                                  ? 'Convidado'
+                                  : '${seasons?.seasonOrdinalFor(careerFirstPlayedAt) ?? 1}ª temporada',
                               style: TextStyle(
                                 color: AppColors.accentTextOf(theme.brightness),
                                 fontSize: 11,
@@ -595,7 +602,7 @@ class _PlayerIdentityCard extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          if (seasons?.current?.isPreSeason == true)
+                          if (!isGuest && seasons?.current?.isPreSeason == true)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
@@ -649,41 +656,43 @@ class _PlayerIdentityCard extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              // No protótipo o destaque é o PRIMEIRO stat (gols), não o MVP —
-              // `PLAYER_CARD_STATS[0].featured`. Gol é o número que a pessoa
-              // procura primeiro; MVP costuma ser 0 e destacar um zero é ruim.
-              Expanded(
-                child: _PlayerStat(
-                  icon: renderGroupIcon(icons.goal, size: 19),
-                  value: summary?.totalGoals,
-                  label: 'gols',
-                  loading: loading,
-                  featured: true,
+          if (!isGuest) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                // No protótipo o destaque é o PRIMEIRO stat (gols), não o MVP —
+                // `PLAYER_CARD_STATS[0].featured`. Gol é o número que a pessoa
+                // procura primeiro; MVP costuma ser 0 e destacar um zero é ruim.
+                Expanded(
+                  child: _PlayerStat(
+                    icon: renderGroupIcon(icons.goal, size: 19),
+                    value: summary?.totalGoals,
+                    label: 'gols',
+                    loading: loading,
+                    featured: true,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _PlayerStat(
-                  icon: renderGroupIcon(icons.assist, size: 19),
-                  value: summary?.totalAssists,
-                  label: 'assist.',
-                  loading: loading,
+                const SizedBox(width: 9),
+                Expanded(
+                  child: _PlayerStat(
+                    icon: renderGroupIcon(icons.assist, size: 19),
+                    value: summary?.totalAssists,
+                    label: 'assist.',
+                    loading: loading,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _PlayerStat(
-                  icon: renderGroupIcon(icons.mvp, size: 19),
-                  value: summary?.totalMvps,
-                  label: 'MVP',
-                  loading: loading,
+                const SizedBox(width: 9),
+                Expanded(
+                  child: _PlayerStat(
+                    icon: renderGroupIcon(icons.mvp, size: 19),
+                    value: summary?.totalMvps,
+                    label: 'MVP',
+                    loading: loading,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
           const SizedBox(height: 14),
           SizedBox(
             height: 48,
@@ -1606,6 +1615,7 @@ class _TallyRow extends StatelessWidget {
 }
 
 class _ActionGrid extends StatelessWidget {
+  final bool isGroupGuest;
   final int? pendingPayments;
   final int? pendingPolls;
   final int? registeredEvents;
@@ -1617,6 +1627,7 @@ class _ActionGrid extends StatelessWidget {
   final VoidCallback onStats;
 
   const _ActionGrid({
+    required this.isGroupGuest,
     required this.pendingPayments,
     required this.pendingPolls,
     required this.registeredEvents,
@@ -1631,16 +1642,17 @@ class _ActionGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      (
-        Icons.account_balance_wallet_outlined,
-        'Pagamentos',
-        pendingPayments == null
-            ? 'Carregando'
-            : pendingPayments == 0
-                ? 'Tudo em dia'
-                : '$pendingPayments pendência${pendingPayments == 1 ? '' : 's'}',
-        onPayments,
-      ),
+      if (!isGroupGuest)
+        (
+          Icons.account_balance_wallet_outlined,
+          'Pagamentos',
+          pendingPayments == null
+              ? 'Carregando'
+              : pendingPayments == 0
+                  ? 'Tudo em dia'
+                  : '$pendingPayments pendência${pendingPayments == 1 ? '' : 's'}',
+          onPayments,
+        ),
       (
         Icons.calendar_today_outlined,
         'Eventos',
@@ -1651,30 +1663,33 @@ class _ActionGrid extends StatelessWidget {
                 : '$registeredEvents cadastrado${registeredEvents == 1 ? '' : 's'}',
         onEvents,
       ),
-      (
-        Icons.how_to_vote_outlined,
-        'Votações',
-        pendingPolls == null
-            ? 'Carregando'
-            : pendingPolls == 0
-                ? 'Nenhuma pendente'
-                : '$pendingPolls para responder',
-        onPolls,
-      ),
-      (
-        Icons.calendar_month_outlined,
-        'Calendário',
-        upcomingEvents == null
-            ? 'Carregando'
-            : '$upcomingEvents próximo${upcomingEvents == 1 ? '' : 's'}',
-        onCalendar,
-      ),
-      (
-        Icons.bar_chart_outlined,
-        'Estatísticas',
-        'Temporada ${DateTime.now().year}',
-        onStats,
-      ),
+      if (!isGroupGuest)
+        (
+          Icons.how_to_vote_outlined,
+          'Votações',
+          pendingPolls == null
+              ? 'Carregando'
+              : pendingPolls == 0
+                  ? 'Nenhuma pendente'
+                  : '$pendingPolls para responder',
+          onPolls,
+        ),
+      if (!isGroupGuest)
+        (
+          Icons.calendar_month_outlined,
+          'Calendário',
+          upcomingEvents == null
+              ? 'Carregando'
+              : '$upcomingEvents próximo${upcomingEvents == 1 ? '' : 's'}',
+          onCalendar,
+        ),
+      if (!isGroupGuest)
+        (
+          Icons.bar_chart_outlined,
+          'Estatísticas',
+          'Temporada ${DateTime.now().year}',
+          onStats,
+        ),
     ];
 
     return LayoutBuilder(

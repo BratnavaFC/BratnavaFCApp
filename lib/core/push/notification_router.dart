@@ -12,6 +12,11 @@ String notificationRoute(String type, Map<String, dynamic> data) {
   final groupId = data['groupId'] as String?;
 
   switch (type) {
+    case 'championship_invite':
+      final championshipId = data['championshipId'] as String?;
+      return _ok(championshipId)
+          ? '/app/championships/$championshipId'
+          : '/app/championships';
     // ── Partidas ──────────────────────────────────────────────────────────
 
     case 'match_invite':

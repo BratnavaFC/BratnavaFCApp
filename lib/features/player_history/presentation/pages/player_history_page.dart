@@ -242,29 +242,33 @@ class _PlayerHistoryPageState extends ConsumerState<PlayerHistoryPage> {
           return const SliverToBoxAdapter(child: _EmptyState());
         }
         final summary = PlayerHistorySummary.from(items);
-        final filteredItems = switch (_resultFilter) {
-          _HistoryResultFilter.all => items,
-          _HistoryResultFilter.wins =>
-            items.where((item) => item.isWin).toList(),
-          _HistoryResultFilter.draws =>
-            items.where((item) => item.isDraw).toList(),
-          _HistoryResultFilter.losses =>
-            items.where((item) => item.isLoss).toList(),
-        };
+        final filteredItems = player.isGuest
+            ? items
+            : switch (_resultFilter) {
+                _HistoryResultFilter.all => items,
+                _HistoryResultFilter.wins =>
+                  items.where((item) => item.isWin).toList(),
+                _HistoryResultFilter.draws =>
+                  items.where((item) => item.isDraw).toList(),
+                _HistoryResultFilter.losses =>
+                  items.where((item) => item.isLoss).toList(),
+              };
         return SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _SummaryCard(summary: summary, icons: icons),
-                const SizedBox(height: 16),
-                _HistoryResultFilters(
-                  selected: _resultFilter,
-                  summary: summary,
-                  onSelected: (filter) =>
-                      setState(() => _resultFilter = filter),
-                ),
+                if (!player.isGuest) ...[
+                  _SummaryCard(summary: summary, icons: icons),
+                  const SizedBox(height: 16),
+                  _HistoryResultFilters(
+                    selected: _resultFilter,
+                    summary: summary,
+                    onSelected: (filter) =>
+                        setState(() => _resultFilter = filter),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 if (filteredItems.isEmpty)
                   const _FilteredMatchesEmptyState()

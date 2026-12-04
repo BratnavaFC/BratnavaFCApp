@@ -99,8 +99,13 @@ class _EventDetailSheetState extends ConsumerState<EventDetailSheet> {
           .where((v) => v.optionId == yes.id)
           .toList();
       final byId = <String, EventChargePlayer>{};
+      final excludedGuests = <String>{};
       for (final raw in rawPlayers.whereType<Map>()) {
         final id = raw['id']?.toString() ?? '';
+        if (raw['isGuest'] == true && raw['userId'] != null) {
+          excludedGuests.add(id);
+          continue;
+        }
         if (id.isEmpty ||
             (raw['status'] != 1 && !votes.any((v) => v.playerId == id))) {
           continue;
@@ -113,6 +118,7 @@ class _EventDetailSheetState extends ConsumerState<EventDetailSheet> {
             guests: vote?.guests ?? const []);
       }
       for (final vote in votes) {
+        if (excludedGuests.contains(vote.playerId)) continue;
         byId.putIfAbsent(
             vote.playerId,
             () => EventChargePlayer(

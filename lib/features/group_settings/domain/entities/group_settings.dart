@@ -200,6 +200,7 @@ class GroupSettings {
 
   // Meta
   final bool isPersisted; // false = using defaults, prompt user to save
+  final bool replayCaptureEnabled;
   final bool showPlayerStats; // true = regular players can see goals/assists
   /// Campeonatos nas listas de histórico (histórico e últimas partidas).
   final bool showChampionshipsInHistory;
@@ -248,6 +249,7 @@ class GroupSettings {
     this.mvpTieRule = 1,
     this.mvpTieMaxPlayers = 2,
     this.isPersisted = false,
+    this.replayCaptureEnabled = false,
     this.showPlayerStats = false,
     this.showChampionshipsInHistory = false,
     this.publicPageEnabled = true,
@@ -307,6 +309,7 @@ class GroupSettings {
       mvpTieRule: (j['mvpTieRule'] as int?) ?? 1,
       mvpTieMaxPlayers: (j['mvpTieMaxPlayers'] as int?) ?? 2,
       isPersisted: (j['isPersisted'] as bool?) ?? false,
+      replayCaptureEnabled: (j['replayCaptureEnabled'] as bool?) ?? false,
       showPlayerStats: (j['showPlayerStats'] as bool?) ?? false,
       showChampionshipsInHistory:
           (j['showChampionshipsInHistory'] as bool?) ?? false,

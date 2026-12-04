@@ -1352,7 +1352,10 @@ Future<void> _addGuest(
           final playersAsync =
               ref.watch(championshipGroupPlayersProvider(notifier.groupId));
           final returning = (playersAsync.valueOrNull ?? const [])
-              .where((p) => p.isGuest && !already.contains(p.id))
+              .where((p) =>
+                  p.isGuest &&
+                  !already.contains(p.id) &&
+                  (!p.hasAccount || p.hasAccess))
               .toList();
           return AlertDialog(
             title: const Text('Adicionar convidado'),
@@ -1410,7 +1413,11 @@ Future<void> _addGuest(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.person_add_alt_outlined),
                           title: Text(player.name),
-                          onTap: () => Navigator.pop(context, player.id),
+                          trailing: TextButton(
+                            onPressed: () => Navigator.pop(context, player.id),
+                            child: Text(
+                                player.hasAccount ? 'Convidar' : 'Adicionar'),
+                          ),
                         ),
                     ],
                   ],

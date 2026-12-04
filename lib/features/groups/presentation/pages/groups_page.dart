@@ -3876,7 +3876,6 @@ class _EditPlayerSheet extends StatefulWidget {
 class _EditPlayerSheetState extends State<_EditPlayerSheet> {
   late final TextEditingController _nameCtrl;
   late bool _isGuest;
-  late bool _guestHasGroupAccess;
   late bool _isActive;
   late bool _isGoalkeeper;
   // mensalista ratings (1–10, null = not set)
@@ -3934,7 +3933,6 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.player.name);
     _isGuest = widget.player.isGuest;
-    _guestHasGroupAccess = widget.player.guestHasGroupAccess;
     _isActive = widget.player.status == 1;
     _isGoalkeeper = widget.player.isGoalkeeper;
     _attackRating = widget.player.attackRating;
@@ -3993,7 +3991,6 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
       if (widget.isAdmin) {
         dto['status'] = _isActive ? 1 : 2;
         dto['isGuest'] = _isGuest;
-        if (_isGuest) dto['guestHasGroupAccess'] = _guestHasGroupAccess;
         dto['attackRating'] = _attackRating;
         dto['defenseRating'] = _defenseRating;
         dto['overallRating'] = _overallRating;
@@ -4123,11 +4120,7 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
                             onChanged: _loading ||
                                     !widget.player.supportsGuestGroupAccess
                                 ? null
-                                : (v) => setState(() {
-                                      _isGuest = !v;
-                                      _guestHasGroupAccess =
-                                          !v && widget.player.userId != null;
-                                    }),
+                                : (v) => setState(() => _isGuest = !v),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -4149,34 +4142,6 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
                           child: Text(
                               'A alteração de categoria estará disponível após a atualização do servidor.'),
                         ),
-                      if (_isGuest && widget.player.userId != null) ...[
-                        const SizedBox(height: 12),
-                        Row(children: [
-                          _Toggle(
-                            value: _guestHasGroupAccess,
-                            onChanged: _loading ||
-                                    !widget.player.supportsGuestGroupAccess
-                                ? null
-                                : (v) =>
-                                    setState(() => _guestHasGroupAccess = v),
-                          ),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                              child: Text('Permitir acesso à patota')),
-                        ]),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8, top: 6),
-                          child: Text(
-                            'Permite que este convidado acesse a patota com sua conta e interaja nas atividades disponíveis. Ele continua sem cobrança de mensalidade e só pode participar de eventos que aceitam convidados.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark
-                                  ? AppColors.lightBorder
-                                  : AppColors.darkBorder,
-                            ),
-                          ),
-                        ),
-                      ],
                       const SizedBox(height: 16),
                       Row(
                         children: [

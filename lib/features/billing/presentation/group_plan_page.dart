@@ -270,7 +270,9 @@ class GroupPlanSummary extends StatelessWidget {
             Text(billing.dueText,
                 style: theme.textTheme.bodyLarge
                     ?.copyWith(fontWeight: FontWeight.w600)),
-            if (!billing.trialGranted && billing.status == 'trial') ...[
+            if (!billing.trialGranted &&
+                billing.status == 'trial' &&
+                !billing.hasBonus) ...[
               const SizedBox(height: 4),
               Text('O teste grátis vale uma vez por criador de patota.',
                   style: theme.textTheme.bodySmall),

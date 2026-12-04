@@ -2617,6 +2617,11 @@ class _PaymentRow extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
+            if (payment.eventBreakdown != null)
+              Text(payment.eventBreakdown!,
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? AppColors.slate400 : AppColors.slate500)),
             Wrap(
               spacing: 6,
               runSpacing: 2,
@@ -2719,6 +2724,13 @@ class _UserChargeCard extends StatelessWidget {
                   color: isDark ? AppColors.onDark : AppColors.slate800,
                 )),
             const SizedBox(height: 4),
+            if (payment.eventBreakdown != null) ...[
+              Text(payment.eventBreakdown!,
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? AppColors.slate400 : AppColors.slate500)),
+              const SizedBox(height: 4),
+            ],
             Row(children: [
               Text('R\$ ${payment.finalAmount.toStringAsFixed(2)}',
                   style: TextStyle(

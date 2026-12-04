@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'input_suffix_button.dart';
 
 class AppTextField extends StatefulWidget {
   final String label;
@@ -64,12 +65,15 @@ class _AppTextFieldState extends State<AppTextField> {
           decoration: InputDecoration(
             hintText: widget.hint,
             suffixIcon: widget.obscureText
-                ? IconButton(
+                ? InputSuffixButton(
+                    tooltip: _obscured ? 'Mostrar senha' : 'Ocultar senha',
                     icon: Icon(
                       _obscured ? Icons.visibility_off : Icons.visibility,
                       size: 18,
                     ),
-                    onPressed: () => setState(() => _obscured = !_obscured),
+                    onPressed: widget.enabled
+                        ? () => setState(() => _obscured = !_obscured)
+                        : null,
                   )
                 : null,
           ),

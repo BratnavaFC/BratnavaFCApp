@@ -6,7 +6,6 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import '../../../../core/realtime/realtime_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/presentation/widgets/confirm_dialog.dart';
-import '../../../../shared/presentation/widgets/group_icon_renderer.dart';
 import '../../../../shared/presentation/widgets/participation_history_sheet.dart';
 import '../../../dashboard/presentation/providers/dashboard_provider.dart';
 import '../../../matches/domain/entities/match_models.dart';
@@ -16,6 +15,9 @@ import '../../data/datasources/polls_remote_datasource.dart';
 import '../../domain/entities/poll_detail.dart';
 import '../providers/polls_provider.dart';
 import 'close_poll_sheet.dart';
+import 'admin_multi_vote_picker.dart';
+import 'admin_panel_header.dart';
+import 'admin_response_row.dart';
 import '../../../../core/share/share_links.dart';
 
 class PollDetailSheet extends ConsumerStatefulWidget {
@@ -1069,27 +1071,11 @@ class _AdminPollPanel extends StatelessWidget {
       ),
       child: Column(
         children: [
-          GestureDetector(
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(children: [
-                Icon(Icons.admin_panel_settings_outlined,
-                    size: 18,
-                    color: isDark ? AppColors.slate300 : AppColors.slate600),
-                const SizedBox(width: 8),
-                Text('Painel Admin',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            isDark ? AppColors.slate200 : AppColors.slate700)),
-                const Spacer(),
-                Icon(open ? Icons.expand_less : Icons.expand_more,
-                    color: isDark ? AppColors.slate400 : AppColors.slate500),
-              ]),
-            ),
-          ),
+          AdminPanelHeader(
+              open: open,
+              onTap: onToggle,
+              isDark: isDark,
+              subtitle: 'Gerencie opções e respostas'),
           if (open) ...[
             TabBar(
               controller: tabCtrl,
@@ -1097,32 +1083,31 @@ class _AdminPollPanel extends StatelessWidget {
             ),
             SizedBox(
               height: 400,
-              child: TabBarView(
-                controller: tabCtrl,
-                children: [
-                  _OptionsTab(
-                    poll: poll,
-                    saving: saving,
-                    isDark: isDark,
-                    optTextCtrl: optTextCtrl,
-                    optDescCtrl: optDescCtrl,
-                    optImageB64: optImageB64,
-                    onPickImage: onPickImage,
-                    onAddOption: onAddOption,
-                    onClose: onClose,
-                    onReopen: onReopen,
-                    onDelete: onDelete,
-                    onUpdateDeadline: onUpdateDeadline,
-                    onClearDeadline: onClearDeadline,
-                  ),
-                  _ResultTab(
-                      groupId: groupId,
-                      poll: poll,
-                      saving: saving,
-                      isDark: isDark,
-                      onAdminVote: onAdminVote,
-                      onHistory: onHistory),
-                ],
+              child: AnimatedBuilder(
+                animation: tabCtrl,
+                builder: (context, _) => tabCtrl.index == 0
+                    ? _OptionsTab(
+                        poll: poll,
+                        saving: saving,
+                        isDark: isDark,
+                        optTextCtrl: optTextCtrl,
+                        optDescCtrl: optDescCtrl,
+                        optImageB64: optImageB64,
+                        onPickImage: onPickImage,
+                        onAddOption: onAddOption,
+                        onClose: onClose,
+                        onReopen: onReopen,
+                        onDelete: onDelete,
+                        onUpdateDeadline: onUpdateDeadline,
+                        onClearDeadline: onClearDeadline,
+                      )
+                    : _ResultTab(
+                        groupId: groupId,
+                        poll: poll,
+                        saving: saving,
+                        isDark: isDark,
+                        onAdminVote: onAdminVote,
+                        onHistory: onHistory),
               ),
             ),
           ],
@@ -1235,63 +1220,38 @@ class _OptionsTab extends StatelessWidget {
             ),
           ),
           const Divider(height: 24),
-          // Actions
-          Row(children: [
-            if (poll.isOpen)
-              Expanded(
-                  child: OutlinedButton.icon(
-                onPressed: saving ? null : onClose,
-                icon: const Icon(Icons.lock_outlined, size: 15),
-                label: const Text('Encerrar', style: TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.warningLight),
-              ))
-            else
-              Expanded(
-                  child: OutlinedButton.icon(
-                onPressed: saving ? null : onReopen,
-                icon: const Icon(Icons.lock_open_outlined, size: 15),
-                label: const Text('Reabrir', style: TextStyle(fontSize: 13)),
-              )),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: saving ? null : onDelete,
-              icon: const Icon(Icons.delete_outline, size: 15),
-              label: const Text('Excluir', style: TextStyle(fontSize: 13)),
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.prototypeDanger),
-            ),
-          ]),
+          Text('Gerenciar votação', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: isDark ? AppColors.slate200 : AppColors.slate700)),
           const SizedBox(height: 8),
-          // Deadline actions
           Row(children: [
-            Expanded(
-                child: OutlinedButton.icon(
-              onPressed: saving ? null : onUpdateDeadline,
-              icon: const Icon(Icons.calendar_today_outlined, size: 15),
-              label: Text(
-                poll.deadlineDate != null ? 'Alterar prazo' : 'Definir prazo',
-                style: const TextStyle(fontSize: 13),
-              ),
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.warningLight),
-            )),
-            if (onClearDeadline != null) ...[
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: saving ? null : onClearDeadline,
-                icon: const Icon(Icons.event_busy_outlined, size: 15),
-                label:
-                    const Text('Remover prazo', style: TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.prototypeDanger),
-              ),
-            ],
+            Expanded(child: _action(poll.isOpen ? 'Encerrar' : 'Reabrir', poll.isOpen ? Icons.lock_outline : Icons.lock_open, poll.isOpen ? onClose : onReopen)),
+            const SizedBox(width: 8),
+            Expanded(child: _action(poll.deadlineDate != null ? 'Alterar prazo' : 'Definir prazo', Icons.calendar_today_outlined, onUpdateDeadline)),
           ]),
+          if (onClearDeadline != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: _action('Remover prazo', Icons.event_busy_outlined, onClearDeadline!)),
+          ],
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: _action('Excluir votação', Icons.delete_outline, onDelete, danger: true)),
         ],
       ),
     );
   }
+  Widget _action(String label, IconData icon, VoidCallback callback, {bool danger = false}) => OutlinedButton.icon(
+    onPressed: saving ? null : callback,
+    icon: Icon(icon, size: 16),
+    label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      foregroundColor: danger ? AppColors.prototypeDanger : (isDark ? AppColors.slate200 : AppColors.slate700),
+      backgroundColor: isDark ? AppColors.slate900 : AppColors.onDark,
+      side: BorderSide(color: danger ? AppColors.prototypeDanger.withValues(alpha: .6) : (isDark ? AppColors.slate600 : AppColors.slate300)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+  );
+
 }
 
 class _ResultTab extends StatelessWidget {
@@ -1322,47 +1282,25 @@ class _ResultTab extends StatelessWidget {
     return ListView.separated(
       padding: const EdgeInsets.all(14),
       itemCount: members.length,
-      separatorBuilder: (_, __) => const Divider(height: 12),
+      separatorBuilder: (_, __) => const SizedBox(height: 6),
       itemBuilder: (_, i) {
         final m = members[i];
-        return Row(
-          children: [
-            Expanded(
-              child: ConfiguredPlayerName(
-                groupId: groupId,
-                name: m.playerName,
-                iconSize: 13,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: isDark ? AppColors.slate200 : AppColors.slate700,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Ver histórico de ações',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => onHistory(m),
-              icon: const Icon(Icons.info_outline_rounded, size: 18),
-            ),
-            DropdownButton<String>(
-              value:
-                  m.votedOptionIds.isNotEmpty ? m.votedOptionIds.first : null,
-              hint: const Text('—', style: TextStyle(fontSize: 13)),
-              isDense: true,
-              items: poll.options
-                  .map((opt) => DropdownMenuItem(
-                        value: opt.id,
-                        child: Text(opt.text,
-                            style: const TextStyle(fontSize: 13)),
-                      ))
-                  .toList(),
-              onChanged: saving
-                  ? null
-                  : (v) {
-                      if (v != null) onAdminVote(m.playerId, [v]);
-                    },
-            ),
-          ],
+        return AdminResponseRow(
+          name: m.playerName,
+          isDark: isDark,
+          onHistory: () => onHistory(m),
+          control: poll.allowMultipleVotes
+              ? AdminMultiVotePicker(
+                  options: poll.options,
+                  selectedIds: m.votedOptionIds,
+                  enabled: !saving,
+                  onSave: (ids) => onAdminVote(m.playerId, ids))
+              : AdminSingleVotePicker(
+                  options: poll.options,
+                  selectedId:
+                      m.votedOptionIds.isEmpty ? null : m.votedOptionIds.first,
+                  enabled: !saving,
+                  onSelected: (id) => onAdminVote(m.playerId, [id])),
         );
       },
     );

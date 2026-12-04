@@ -120,13 +120,17 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
   Future<bool> _triggerReplay(
     String eventType, {
     bool showFeedback = true,
+    DateTime? eventTime,
+    bool replayOnly = false,
   }) async {
     if (_publishingReplayType != null) return false;
     setState(() => _publishingReplayType = eventType);
     try {
       final published = await ref
           .read(matchNotifierProvider.notifier)
-          .publishEvent(eventType);
+          .publishEvent(eventType,
+              eventTime: eventTime ?? DateTime.now().toUtc(),
+              replayOnly: replayOnly);
       if (mounted && showFeedback) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -185,6 +189,7 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
     MatchGoal? editingGoal,
     int? creditedTeam,
   }) async {
+    final clickedAt = DateTime.now().toUtc();
     if (editingGoal == null) {
       _resetGoalForm();
     } else {
@@ -219,9 +224,9 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
           });
           final saved = await _saveGoal(players);
           if (saved && editingGoal == null && creditedTeam != null) {
-            // O gol detalhado já altera o placar. Publica apenas o evento
-            // genérico para o replay, evitando somar o mesmo gol duas vezes.
-            await _triggerReplay('Gol', showFeedback: false);
+            // O placar já foi alterado pelo gol detalhado; só registra o vídeo.
+            await _triggerReplay(creditedTeam == 1 ? 'GolTimeA' : 'GolTimeB',
+                showFeedback: false, eventTime: clickedAt, replayOnly: true);
           }
           return saved;
         },
@@ -230,6 +235,7 @@ class _Step4State extends ConsumerState<Step4JogoPage> {
             : () => _triggerReplay(
                   creditedTeam == 1 ? 'GolTimeA' : 'GolTimeB',
                   showFeedback: false,
+                  eventTime: clickedAt,
                 ),
       ),
     );

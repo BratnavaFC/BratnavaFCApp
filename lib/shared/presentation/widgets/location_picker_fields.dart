@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'input_suffix_button.dart';
 
 import '../../../core/location/app_location_service.dart';
 
@@ -194,7 +195,7 @@ class _LocationPickerFieldsState extends State<LocationPickerFields> {
             labelText: 'Endereço',
             hintText: 'Digite um lugar ou endereço',
             prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: IconButton(
+            suffixIcon: InputSuffixButton(
               tooltip: 'Usar minha localização',
               onPressed: _locating ? null : _useCurrentLocation,
               icon: _locating

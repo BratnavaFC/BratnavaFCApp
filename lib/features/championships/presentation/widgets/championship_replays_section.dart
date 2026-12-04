@@ -117,6 +117,10 @@ class _ChampionshipReplaysSectionState
                     key: ValueKey(game.gameId),
                     gameId: game.gameId,
                     groupId: widget.groupId,
+                    teamAName: game.teamAName,
+                    teamBName: game.teamBName,
+                    teamAHex: game.teamAColorHex,
+                    teamBHex: game.teamBColorHex,
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -131,10 +135,19 @@ class _ChampionshipReplaysSectionState
 
 /// Vídeos de um jogo pela rota de replays da partida, na seção da partida.
 class _GameReplays extends ConsumerStatefulWidget {
-  const _GameReplays({super.key, required this.gameId, required this.groupId});
+  const _GameReplays(
+      {super.key,
+      required this.gameId,
+      required this.groupId,
+      required this.teamAName,
+      required this.teamBName,
+      this.teamAHex,
+      this.teamBHex});
 
   final String gameId;
   final String groupId;
+  final String teamAName, teamBName;
+  final String? teamAHex, teamBHex;
 
   @override
   ConsumerState<_GameReplays> createState() => _GameReplaysState();
@@ -187,6 +200,17 @@ class _GameReplaysState extends ConsumerState<_GameReplays> {
       groupId: widget.groupId,
       accessToken: ref.watch(idTokenProvider).valueOrNull,
       isDark: Theme.of(context).brightness == Brightness.dark,
+      teamAName: widget.teamAName,
+      teamBName: widget.teamBName,
+      teamAColor: _replayTeamColor(widget.teamAHex),
+      teamBColor: _replayTeamColor(widget.teamBHex),
     );
   }
+}
+
+Color? _replayTeamColor(String? hex) {
+  final value = hex?.replaceFirst('#', '');
+  if (value == null || value.length != 6) return null;
+  final parsed = int.tryParse(value, radix: 16);
+  return parsed == null ? null : Color(0xff000000 | parsed);
 }

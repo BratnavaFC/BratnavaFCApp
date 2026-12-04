@@ -39,58 +39,47 @@ class PresenceResponseButtons extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         );
 
-    final status = switch (state) {
-      PresenceResponseState.accepted => 'Você confirmou presença',
-      PresenceResponseState.declined => 'Você informou que não vai',
-      PresenceResponseState.waiting => 'Você está na lista de espera',
-      PresenceResponseState.pending => 'Confirme sua presença',
-    };
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        Text(status,
-            style: TextStyle(
-                color: textColor, fontSize: 13, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                selected: accepted,
-                child: OutlinedButton(
-                  onPressed: responding || waiting ? null : onAccept,
-                  style: style(
-                    selected: accepted,
-                    selectedColor: AppColors.successOf(brightness),
-                  ),
-                  child: Text(accepted ? '✓ Vou' : 'Vou',
-                      textAlign: TextAlign.center),
-                ),
+        Expanded(
+          child: Semantics(
+            selected: accepted || waiting,
+            child: OutlinedButton(
+              onPressed: responding || waiting ? null : onAccept,
+              style: style(
+                selected: accepted || waiting,
+                selectedColor: AppColors.successOf(brightness),
               ),
+              child: Text(
+                  waiting
+                      ? 'Na fila'
+                      : accepted
+                          ? '✓ Vou'
+                          : 'Vou',
+                  textAlign: TextAlign.center),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Semantics(
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Semantics(
+            selected: declined,
+            child: OutlinedButton(
+              onPressed: responding ? null : onDecline,
+              style: style(
                 selected: declined,
-                child: OutlinedButton(
-                  onPressed: responding ? null : onDecline,
-                  style: style(
-                    selected: declined,
-                    selectedColor: AppColors.dangerOf(brightness),
-                  ),
-                  child: Text(
-                    waiting
-                        ? 'Sair da fila'
-                        : declined
-                            ? '✓ Não vou'
-                            : 'Não vou',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
+                selectedColor: AppColors.dangerOf(brightness),
+              ),
+              child: Text(
+                waiting
+                    ? 'Sair da fila'
+                    : declined
+                        ? '✓ Não vou'
+                        : 'Não vou',
+                textAlign: TextAlign.center,
               ),
             ),
-          ],
+          ),
         ),
       ],
     );

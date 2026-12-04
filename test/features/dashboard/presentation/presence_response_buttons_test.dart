@@ -6,7 +6,8 @@ import 'package:patotas_app/features/dashboard/presentation/widgets/presence_res
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final dark in [false, true]) {
-    testWidgets('resposta selecionada fica evidente e pode ser alterada (dark: $dark)',
+    testWidgets(
+        'resposta selecionada fica evidente e pode ser alterada (dark: $dark)',
         (tester) async {
       var state = PresenceResponseState.pending;
       await tester.pumpWidget(MaterialApp(
@@ -25,16 +26,16 @@ void main() {
         ),
       ));
 
-      expect(find.text('Confirme sua presença'), findsOneWidget);
+      expect(find.text('Confirme sua presença'), findsNothing);
       await tester.tap(find.text('Não vou'));
       await tester.pumpAndSettle();
-      expect(find.text('Você informou que não vai'), findsOneWidget);
+      expect(find.text('Você informou que não vai'), findsNothing);
       expect(find.text('✓ Não vou'), findsOneWidget);
       expect(find.text('Vou'), findsOneWidget);
 
       await tester.tap(find.text('Vou'));
       await tester.pumpAndSettle();
-      expect(find.text('Você confirmou presença'), findsOneWidget);
+      expect(find.text('Você confirmou presença'), findsNothing);
       expect(find.text('✓ Vou'), findsOneWidget);
       expect(find.text('Não vou'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -54,10 +55,11 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('Você está na lista de espera'), findsOneWidget);
+    expect(find.text('Na fila'), findsOneWidget);
     expect(
         tester
-            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Vou'))
+            .widget<OutlinedButton>(
+                find.widgetWithText(OutlinedButton, 'Na fila'))
             .onPressed,
         isNull);
     await tester.tap(find.text('Sair da fila'));

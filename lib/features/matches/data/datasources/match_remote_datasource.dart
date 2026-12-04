@@ -443,6 +443,14 @@ class MatchRemoteDataSource {
         data: eventData);
   }
 
+  /// Envia apenas o replay: o gol detalhado já atualizou o placar.
+  Future<void> publishReplayOnly(
+      String groupId, String matchId, Map<String, dynamic> eventData) async {
+    await _dio.post(
+        '${ApiConstants.matchPublishEvent(groupId, matchId)}/replay-only',
+        data: eventData);
+  }
+
   /// Match replays — GET /api/Matches/group/{groupId}/{matchId}/replays
   Future<List<Map<String, dynamic>>> fetchMatchReplays(
       String groupId, String matchId) async {

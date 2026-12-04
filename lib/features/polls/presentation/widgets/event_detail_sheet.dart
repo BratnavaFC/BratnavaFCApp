@@ -3,14 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/realtime/realtime_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/presentation/widgets/confirm_dialog.dart';
-import '../../../../shared/presentation/widgets/group_icon_renderer.dart';
 import '../../../../shared/presentation/widgets/participation_history_sheet.dart';
 import '../../../auth/presentation/providers/account_store.dart';
 import '../../../dashboard/presentation/providers/dashboard_provider.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../payments/presentation/providers/payments_provider.dart';
+import '../../../payments/presentation/widgets/create_event_charge_sheet.dart';
+import '../../../../core/api/api_constants.dart';
 import '../../data/datasources/polls_remote_datasource.dart';
 import '../../domain/entities/poll_detail.dart';
 import '../providers/polls_provider.dart';
 import 'close_poll_sheet.dart';
+import 'admin_panel_header.dart';
+import 'admin_response_row.dart';
 import '../../../../core/share/share_links.dart';
 
 class EventDetailSheet extends ConsumerStatefulWidget {
@@ -71,6 +76,85 @@ class _EventDetailSheetState extends ConsumerState<EventDetailSheet> {
   }
 
   PollsRemoteDataSource get _ds => ref.read(pollsDsProvider);
+
+  Future<void> _openEventCharge() async {
+    try {
+      final poll = await _ds.getPoll(widget.groupId, _poll.id);
+      final response = await ref
+          .read(dioProvider)
+          .get(ApiConstants.groupById(widget.groupId));
+      final envelope = response.data;
+      final data = envelope is Map && envelope.containsKey('data')
+          ? envelope['data']
+          : envelope;
+      final rawPlayers = data is Map ? data['players'] : null;
+      if (rawPlayers is! List) {
+        throw StateError('Lista de jogadores indisponível');
+      }
+      final yes = poll.options
+          .where((o) => o.text.trim().toLowerCase() == 'sim')
+          .firstOrNull;
+      if (yes == null) throw StateError('Evento sem opção de confirmação');
+      final votes = (poll.votes ?? <PollVote>[])
+          .where((v) => v.optionId == yes.id)
+          .toList();
+      final byId = <String, EventChargePlayer>{};
+      for (final raw in rawPlayers.whereType<Map>()) {
+        final id = raw['id']?.toString() ?? '';
+        if (id.isEmpty ||
+            (raw['status'] != 1 && !votes.any((v) => v.playerId == id))) {
+          continue;
+        }
+        final vote = votes.where((v) => v.playerId == id).firstOrNull;
+        byId[id] = EventChargePlayer(
+            id: id,
+            name: raw['name']?.toString() ?? '',
+            confirmed: vote != null,
+            guests: vote?.guests ?? const []);
+      }
+      for (final vote in votes) {
+        byId.putIfAbsent(
+            vote.playerId,
+            () => EventChargePlayer(
+                id: vote.playerId,
+                name: vote.playerName,
+                confirmed: true,
+                guests: vote.guests));
+      }
+      final players = byId.values.toList()
+        ..sort((a, b) {
+          if (a.confirmed != b.confirmed) return a.confirmed ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+      if (!mounted) return;
+      final saved = await showModalBottomSheet<bool>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => CreateEventChargeSheet(
+              title: poll.title,
+              players: players,
+              initialAmount:
+                  poll.costType == 'individual' ? poll.costAmount : null,
+              onSubmit: (dto) async {
+                await ref
+                    .read(paymentsDsProvider)
+                    .createEventCharge(widget.groupId, poll.id, dto);
+              }));
+      if (saved == true && mounted) {
+        ref.invalidate(extraChargesProvider(widget.groupId));
+        ref.invalidate(myExtraChargesProvider(widget.groupId));
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Cobrança do evento criada.')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content:
+                Text('Não foi possível carregar os participantes do evento.')));
+      }
+    }
+  }
 
   Future<void> _refreshFromRealtime() async {
     if (_saving) return;
@@ -461,7 +545,7 @@ class _EventDetailSheetState extends ConsumerState<EventDetailSheet> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: border),
       ),
       child: Column(
@@ -561,6 +645,8 @@ class _EventDetailSheetState extends ConsumerState<EventDetailSheet> {
     );
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final guestRestricted =
+        ref.watch(activePlayerProvider)?.isGuest == true && !_poll.allowGuests;
     final icon = _poll.eventIcon ?? '📅';
     final cost = _formatCost();
     final total = _poll.options.fold<int>(
@@ -677,7 +763,16 @@ class _EventDetailSheetState extends ConsumerState<EventDetailSheet> {
                   const SizedBox(height: 20),
 
                   // ── RSVP buttons ──
-                  if (_poll.isOpen) ...[
+                  if (_poll.isOpen && guestRestricted) ...[
+                    const Text('Este evento não permite convidados.'),
+                    if (_myVote != null)
+                      TextButton(
+                        onPressed: _saving ? null : () => _vote(_myVote!),
+                        child: const Text('Remover resposta'),
+                      ),
+                    const SizedBox(height: 20),
+                  ],
+                  if (_poll.isOpen && !guestRestricted) ...[
                     Text('SUA RESPOSTA',
                         style: TextStyle(
                           fontSize: 10,
@@ -822,6 +917,7 @@ class _EventDetailSheetState extends ConsumerState<EventDetailSheet> {
                                 });
                               },
                               onToggleAllowGuests: _toggleAllowGuests,
+                              onCreateCharge: _openEventCharge,
                               isDark: isDark,
                             )
                           : const SizedBox.shrink(),
@@ -1073,14 +1169,12 @@ class _PresencasContent extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(children: [
-                  Icon(Icons.check_circle_outline,
+                  const Icon(Icons.check_circle_outline,
                       size: 15, color: AppColors.green500),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: ConfiguredPlayerName(
-                      groupId: groupId,
-                      name: vote.playerName,
-                      iconSize: 13,
+                    child: Text(
+                      vote.playerName,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -1489,30 +1583,11 @@ class _AdminPanel extends StatelessWidget {
       ),
       child: Column(
         children: [
-          GestureDetector(
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Icon(Icons.admin_panel_settings_outlined,
-                      size: 18,
-                      color: isDark ? AppColors.slate300 : AppColors.slate600),
-                  const SizedBox(width: 8),
-                  Text('Painel Admin',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? AppColors.slate200
-                              : AppColors.slate700)),
-                  const Spacer(),
-                  Icon(open ? Icons.expand_less : Icons.expand_more,
-                      color: isDark ? AppColors.slate400 : AppColors.slate500),
-                ],
-              ),
-            ),
-          ),
+          AdminPanelHeader(
+              open: open,
+              onTap: onToggle,
+              isDark: isDark,
+              subtitle: 'Gerencie o evento e as respostas'),
           if (open) child,
         ],
       ),
@@ -1531,6 +1606,7 @@ class _AdminContent extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onEditDetails;
   final VoidCallback onToggleAllowGuests;
+  final VoidCallback onCreateCharge;
   final ValueChanged<PollMemberVote> onHistory;
   final bool isDark;
 
@@ -1545,6 +1621,7 @@ class _AdminContent extends StatelessWidget {
     required this.onDelete,
     required this.onEditDetails,
     required this.onToggleAllowGuests,
+    required this.onCreateCharge,
     required this.onHistory,
     required this.isDark,
   });
@@ -1560,115 +1637,117 @@ class _AdminContent extends StatelessWidget {
         children: [
           Divider(color: isDark ? AppColors.slate700 : AppColors.slate200),
           const SizedBox(height: 8),
-
-          // Member responses
-          if (members.isNotEmpty) ...[
-            Text('Respostas dos membros',
+          Row(children: [
+            Expanded(
+                child: Text('Respostas dos membros',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            isDark ? AppColors.slate200 : AppColors.slate700))),
+            Text('${members.length} pessoas',
                 style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? AppColors.slate300 : AppColors.slate600)),
-            const SizedBox(height: 8),
-            ...members.map((m) {
-              final voted =
-                  m.votedOptionIds.isNotEmpty ? m.votedOptionIds.first : null;
-              final current = selections[m.playerId] ?? voted;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: ConfiguredPlayerName(
-                        groupId: groupId,
-                        name: m.playerName,
-                        iconSize: 13,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color:
-                              isDark ? AppColors.slate200 : AppColors.slate700,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Ver histórico de ações',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => onHistory(m),
-                      icon: const Icon(Icons.info_outline_rounded, size: 18),
-                    ),
-                    DropdownButton<String?>(
-                      value: current,
-                      hint: const Text('—', style: TextStyle(fontSize: 13)),
-                      isDense: true,
-                      items: poll.options
-                          .map((opt) => DropdownMenuItem(
-                                value: opt.id,
-                                child: Text(opt.text,
-                                    style: const TextStyle(fontSize: 13)),
-                              ))
-                          .toList(),
-                      onChanged: saving ? null : (v) => onVote(m.playerId, v),
-                    ),
-                  ],
-                ),
-              );
-            }),
-            const SizedBox(height: 12),
-          ],
-
-          // Actions
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: saving ? null : onEditDetails,
-                icon: const Icon(Icons.edit_outlined, size: 15),
-                label: const Text('Editar', style: TextStyle(fontSize: 13)),
-              ),
-              OutlinedButton.icon(
-                onPressed: saving ? null : onToggleAllowGuests,
-                icon: Icon(
-                  poll.allowGuests
-                      ? Icons.group_outlined
-                      : Icons.group_off_outlined,
-                  size: 15,
-                ),
-                label: Text(
-                  poll.allowGuests
-                      ? 'Convidados: ativo'
-                      : 'Permitir convidados',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor:
-                      poll.allowGuests ? AppColors.infoLight : null,
-                ),
-              ),
-              if (poll.isOpen)
-                OutlinedButton.icon(
-                  onPressed: saving ? null : onClose,
-                  icon: const Icon(Icons.lock_outlined, size: 15),
-                  label: const Text('Encerrar', style: TextStyle(fontSize: 13)),
-                  style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.warningLight),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: saving ? null : onReopen,
-                  icon: const Icon(Icons.lock_open_outlined, size: 15),
-                  label: const Text('Reabrir', style: TextStyle(fontSize: 13)),
-                ),
-              OutlinedButton.icon(
-                onPressed: saving ? null : onDelete,
-                icon: const Icon(Icons.delete_outline, size: 15),
-                label: const Text('Excluir', style: TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.prototypeDanger),
-              ),
-            ],
-          ),
+                    color: isDark ? AppColors.slate400 : AppColors.slate500)),
+          ]),
+          const SizedBox(height: 10),
+          if (members.isNotEmpty)
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: members.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 5),
+              itemBuilder: (context, index) {
+                final m = members[index];
+                final voted =
+                    m.votedOptionIds.isNotEmpty ? m.votedOptionIds.first : null;
+                final current = selections[m.playerId] ?? voted;
+                return AdminResponseRow(
+                    name: m.playerName,
+                    isDark: isDark,
+                    onHistory: () => onHistory(m),
+                    control: AdminSingleVotePicker(
+                        options: poll.options,
+                        selectedId: current,
+                        enabled: !saving,
+                        event: true,
+                        onSelected: (v) => onVote(m.playerId, v)));
+              },
+            )
+          else
+            Text('Nenhuma resposta disponível.',
+                style: TextStyle(
+                    color: isDark ? AppColors.slate400 : AppColors.slate500)),
+          const SizedBox(height: 16),
+          Text('Gerenciar evento',
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? AppColors.slate200 : AppColors.slate700)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+                child: _adminAction(
+                    'Criar cobrança', Icons.payments_outlined, onCreateCharge,
+                    primary: true)),
+            const SizedBox(width: 8),
+            Expanded(
+                child:
+                    _adminAction('Editar', Icons.edit_outlined, onEditDetails)),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+                child: _adminAction(
+                    poll.allowGuests
+                        ? 'Convidados: ativos'
+                        : 'Convidados: inativos',
+                    Icons.group_outlined,
+                    onToggleAllowGuests)),
+            const SizedBox(width: 8),
+            Expanded(
+                child: _adminAction(
+                    poll.isOpen ? 'Encerrar' : 'Reabrir',
+                    poll.isOpen ? Icons.lock_outline : Icons.lock_open,
+                    poll.isOpen ? onClose : onReopen)),
+          ]),
+          const SizedBox(height: 8),
+          SizedBox(
+              width: double.infinity,
+              child: _adminAction('Excluir', Icons.delete_outline, onDelete,
+                  danger: true)),
         ],
       ),
     );
   }
+
+  Widget _adminAction(String label, IconData icon, VoidCallback callback,
+          {bool danger = false, bool primary = false}) =>
+      OutlinedButton.icon(
+        onPressed: saving ? null : callback,
+        icon: Icon(icon, size: 16),
+        label:
+            FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+        style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 48),
+            foregroundColor: primary
+                ? Colors.white
+                : danger
+                    ? AppColors.prototypeDanger
+                    : (isDark ? AppColors.slate200 : AppColors.slate700),
+            backgroundColor: primary
+                ? AppColors.green500
+                : (isDark ? AppColors.slate900 : AppColors.onDark),
+            side: BorderSide(
+                color: primary
+                    ? AppColors.green500
+                    : danger
+                        ? AppColors.prototypeDanger.withValues(alpha: .6)
+                        : (isDark ? AppColors.slate600 : AppColors.slate300)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            textStyle:
+                const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10))),
+      );
 }

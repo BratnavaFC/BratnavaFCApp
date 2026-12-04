@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/date_utils.dart';
+import '../../../replays/domain/utils/replay_clip_time.dart';
 import '../../../replays/domain/entities/replay_clip.dart';
 import '../../../replays/presentation/pages/replay_video_player_page.dart';
+import '../../../replays/presentation/providers/replays_provider.dart';
 
 /// Vídeos da partida: faixa de miniaturas com filtro (todos, gols, jogadas) e o
 /// player em tela cheia. Compartilhado com os jogos do campeonato, que mostram
@@ -17,11 +21,13 @@ import '../../../replays/presentation/pages/replay_video_player_page.dart';
 // inviável. A strip horizontal mantém a seção com altura fixa (≈130 px) e
 // deixa o usuário fazer scroll lateral para ver todos os clips.
 
-class MatchReplaysSection extends StatefulWidget {
+class MatchReplaysSection extends ConsumerStatefulWidget {
   final List<ReplayClip> replays;
   final String groupId;
   final String? accessToken;
   final bool isDark;
+  final String? teamAName, teamBName;
+  final Color? teamAColor, teamBColor;
 
   const MatchReplaysSection({
     super.key,
@@ -29,18 +35,85 @@ class MatchReplaysSection extends StatefulWidget {
     required this.groupId,
     required this.accessToken,
     required this.isDark,
+    this.teamAName,
+    this.teamBName,
+    this.teamAColor,
+    this.teamBColor,
   });
 
   @override
-  State<MatchReplaysSection> createState() => MatchReplaysSectionState();
+  ConsumerState<MatchReplaysSection> createState() =>
+      MatchReplaysSectionState();
 }
 
-enum _ReplayFilter { all, goals, plays }
+enum _ReplayFilter { all, goals, teamA, teamB, plays }
 
-class MatchReplaysSectionState extends State<MatchReplaysSection> {
+class MatchReplaysSectionState extends ConsumerState<MatchReplaysSection> {
   static const _pageSize = 12;
   _ReplayFilter _filter = _ReplayFilter.all;
   int _page = 1;
+  late List<ReplayClip> _clips;
+  final Set<String> _busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _clips = List.of(widget.replays);
+  }
+
+  @override
+  void didUpdateWidget(covariant MatchReplaysSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.replays, widget.replays)) {
+      _clips = List.of(widget.replays);
+    }
+  }
+
+  void _updateClip(ReplayClip clip) {
+    final index = _clips.indexWhere((item) => item.clipId == clip.clipId);
+    if (index >= 0 && mounted) setState(() => _clips[index] = clip);
+  }
+
+  Future<void> _toggle(ReplayClip clip, {required bool favorite}) async {
+    if (clip.clipId.isEmpty || _busy.contains(clip.clipId)) return;
+    final before = _clips.firstWhere((item) => item.clipId == clip.clipId);
+    setState(() => _busy.add(clip.clipId));
+    _updateClip(favorite
+        ? before.copyWith(isFavorited: !before.isFavorited)
+        : before.copyWith(
+            isLiked: !before.isLiked,
+            likeCount: before.isLiked
+                ? (before.likeCount - 1).clamp(0, 1 << 31)
+                : before.likeCount + 1));
+    try {
+      final ds = ref.read(replaysDsProvider);
+      if (favorite) {
+        final result = await ds.toggleFavorite(widget.groupId, clip.clipId);
+        final current = _clips.firstWhere((item) => item.clipId == clip.clipId);
+        _updateClip(current.copyWith(isFavorited: result));
+      } else {
+        final result = await ds.toggleLike(widget.groupId, clip.clipId);
+        final current = _clips.firstWhere((item) => item.clipId == clip.clipId);
+        _updateClip(current.copyWith(
+            isLiked: result.isLiked, likeCount: result.likeCount));
+      }
+    } catch (_) {
+      _updateClip(before);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content:
+                Text('Não foi possível atualizar o replay. Tente novamente.')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy.remove(clip.clipId));
+    }
+  }
+
+  void _share(ReplayClip clip) {
+    if (clip.clipId.isEmpty) return;
+    final base = AppConstants.shareUrl.replaceAll(RegExp(r'/+$'), '');
+    Share.share('$base/#/public/clip/${clip.clipId}');
+  }
 
   bool _isGoalClip(ReplayClip clip) {
     final type = (clip.eventType ?? '').toLowerCase();
@@ -48,18 +121,22 @@ class MatchReplaysSectionState extends State<MatchReplaysSection> {
   }
 
   List<ReplayClip> get _filtered {
-    return widget.replays.where((clip) {
+    return _clips.where((clip) {
       final isGoal = _isGoalClip(clip);
       return switch (_filter) {
         _ReplayFilter.all => true,
         _ReplayFilter.goals => isGoal,
+        _ReplayFilter.teamA =>
+          (clip.eventType ?? '').toLowerCase() == 'goltimea',
+        _ReplayFilter.teamB =>
+          (clip.eventType ?? '').toLowerCase() == 'goltimeb',
         _ReplayFilter.plays => !isGoal,
       };
     }).toList();
   }
 
-  int get _goalCount => widget.replays.where(_isGoalClip).length;
-  int get _playCount => widget.replays.length - _goalCount;
+  int get _goalCount => _clips.where(_isGoalClip).length;
+  int get _playCount => _clips.length - _goalCount;
 
   void _setFilter(_ReplayFilter filter) {
     if (_filter == filter) return;
@@ -70,14 +147,18 @@ class MatchReplaysSectionState extends State<MatchReplaysSection> {
   }
 
   void _openPlayer(BuildContext context, ReplayClip clip) {
-    final index = widget.replays.indexWhere((r) => r.clipId == clip.clipId);
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    final clips = _filtered;
+    final index = clips.indexWhere((r) => r.clipId == clip.clipId);
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
       fullscreenDialog: true,
       builder: (_) => ReplayVideoPlayerPage(
-        clips: widget.replays,
+        clips: clips,
         initialIndex: index < 0 ? 0 : index,
         groupId: widget.groupId,
         accessToken: widget.accessToken,
+        onClipChanged: _updateClip,
+        teamAName: widget.teamAName,
+        teamBName: widget.teamBName,
       ),
     ));
   }
@@ -107,7 +188,7 @@ class MatchReplaysSectionState extends State<MatchReplaysSection> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Replays (${widget.replays.length})',
+              'Replays (${_clips.length})',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
@@ -115,35 +196,56 @@ class MatchReplaysSectionState extends State<MatchReplaysSection> {
               ),
             ),
             const SizedBox(height: 14),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _ReplayFilterButton(
-                    label: 'Todos',
-                    count: widget.replays.length,
-                    active: _filter == _ReplayFilter.all,
-                    isDark: widget.isDark,
-                    onTap: () => _setFilter(_ReplayFilter.all),
-                  ),
-                  const SizedBox(width: 8),
-                  _ReplayFilterButton(
-                    label: 'Gols',
-                    count: _goalCount,
-                    active: _filter == _ReplayFilter.goals,
-                    isDark: widget.isDark,
-                    onTap: () => _setFilter(_ReplayFilter.goals),
-                  ),
-                  const SizedBox(width: 8),
-                  _ReplayFilterButton(
-                    label: 'Jogadas',
-                    count: _playCount,
-                    active: _filter == _ReplayFilter.plays,
-                    isDark: widget.isDark,
-                    onTap: () => _setFilter(_ReplayFilter.plays),
-                  ),
-                ],
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _ReplayFilterButton(
+                  label: 'Todos',
+                  count: _clips.length,
+                  active: _filter == _ReplayFilter.all,
+                  isDark: widget.isDark,
+                  onTap: () => _setFilter(_ReplayFilter.all),
+                ),
+                _ReplayFilterButton(
+                  label: 'Gols',
+                  count: _goalCount,
+                  active: _filter == _ReplayFilter.goals,
+                  isDark: widget.isDark,
+                  onTap: () => _setFilter(_ReplayFilter.goals),
+                ),
+                _ReplayFilterButton(
+                  label:
+                      'Gol ${widget.teamAName?.trim().isNotEmpty == true ? widget.teamAName!.trim() : 'time A'}',
+                  teamColor: widget.teamAColor,
+                  count: _clips
+                      .where((c) =>
+                          (c.eventType ?? '').toLowerCase() == 'goltimea')
+                      .length,
+                  active: _filter == _ReplayFilter.teamA,
+                  isDark: widget.isDark,
+                  onTap: () => _setFilter(_ReplayFilter.teamA),
+                ),
+                _ReplayFilterButton(
+                  label:
+                      'Gol ${widget.teamBName?.trim().isNotEmpty == true ? widget.teamBName!.trim() : 'time B'}',
+                  teamColor: widget.teamBColor,
+                  count: _clips
+                      .where((c) =>
+                          (c.eventType ?? '').toLowerCase() == 'goltimeb')
+                      .length,
+                  active: _filter == _ReplayFilter.teamB,
+                  isDark: widget.isDark,
+                  onTap: () => _setFilter(_ReplayFilter.teamB),
+                ),
+                _ReplayFilterButton(
+                  label: 'Jogadas',
+                  count: _playCount,
+                  active: _filter == _ReplayFilter.plays,
+                  isDark: widget.isDark,
+                  onTap: () => _setFilter(_ReplayFilter.plays),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
             if (filtered.isEmpty)
@@ -186,6 +288,10 @@ class MatchReplaysSectionState extends State<MatchReplaysSection> {
                             ),
                             isDark: widget.isDark,
                             onTap: () => _openPlayer(context, entry.$2),
+                            onLike: () => _toggle(entry.$2, favorite: false),
+                            onFavorite: () => _toggle(entry.$2, favorite: true),
+                            onShare: () => _share(entry.$2),
+                            busy: _busy.contains(entry.$2.clipId),
                           ),
                         ),
                     ],
@@ -193,40 +299,45 @@ class MatchReplaysSectionState extends State<MatchReplaysSection> {
                 },
               ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed:
-                      safePage <= 1 ? null : () => setState(() => _page--),
-                  icon: const Icon(Icons.chevron_left_rounded, size: 16),
-                  label: const Text('Anterior'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    '$rangeStart-$rangeEnd de ${filtered.length}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: widget.isDark
-                          ? AppColors.slate400
-                          : AppColors.slate500,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed:
+                        safePage <= 1 ? null : () => setState(() => _page--),
+                    icon: const Icon(Icons.chevron_left_rounded, size: 16),
+                    label: const Text('Anterior'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
                   ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: safePage >= totalPages
-                      ? null
-                      : () => setState(() => _page++),
-                  label: const Text('Próxima'),
-                  icon: const Icon(Icons.chevron_right_rounded, size: 16),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  SizedBox(
+                    width: 90,
+                    child: Text(
+                      '$rangeStart-$rangeEnd de ${filtered.length}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: widget.isDark
+                            ? AppColors.slate400
+                            : AppColors.slate500,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  OutlinedButton.icon(
+                    onPressed: safePage >= totalPages
+                        ? null
+                        : () => setState(() => _page++),
+                    label: const Text('Próxima'),
+                    icon: const Icon(Icons.chevron_right_rounded, size: 16),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -241,6 +352,7 @@ class _ReplayFilterButton extends StatelessWidget {
   final bool active;
   final bool isDark;
   final VoidCallback onTap;
+  final Color? teamColor;
 
   const _ReplayFilterButton({
     required this.label,
@@ -248,12 +360,16 @@ class _ReplayFilterButton extends StatelessWidget {
     required this.active,
     required this.isDark,
     required this.onTap,
+    this.teamColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final selectedColor = teamColor ?? AppColors.green600;
     final fg = active
-        ? AppColors.onDark
+        ? (selectedColor.computeLuminance() > 0.5
+            ? AppColors.slate900
+            : AppColors.onDark)
         : (isDark ? AppColors.slate300 : AppColors.slate600);
     return InkWell(
       onTap: onTap,
@@ -262,13 +378,14 @@ class _ReplayFilterButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
           color: active
-              ? AppColors.slate900
+              ? selectedColor
               : (isDark ? AppColors.slate800 : AppColors.slate50),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: active
-                ? AppColors.slate900
-                : (isDark ? AppColors.slate700 : AppColors.slate100),
+                ? selectedColor
+                : (teamColor ??
+                    (isDark ? AppColors.slate700 : AppColors.slate100)),
           ),
           boxShadow: active
               ? [
@@ -281,13 +398,30 @@ class _ReplayFilterButton extends StatelessWidget {
               : null,
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: fg,
+            if (active) ...[
+              Icon(Icons.check_rounded, size: 14, color: fg),
+              const SizedBox(width: 4),
+            ] else if (teamColor != null) ...[
+              Container(
+                  width: 8,
+                  height: 8,
+                  decoration:
+                      BoxDecoration(color: teamColor, shape: BoxShape.circle)),
+              const SizedBox(width: 5),
+            ],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: fg,
+                ),
               ),
             ),
             const SizedBox(width: 7),
@@ -295,7 +429,7 @@ class _ReplayFilterButton extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
                 color: active
-                    ? AppColors.onDark.withAlpha(35)
+                    ? fg.withAlpha(35)
                     : (isDark ? AppColors.slate700 : AppColors.slate100),
                 borderRadius: BorderRadius.circular(999),
               ),
@@ -305,7 +439,7 @@ class _ReplayFilterButton extends StatelessWidget {
                   fontSize: 10,
                   fontWeight: FontWeight.w800,
                   color: active
-                      ? AppColors.onDark
+                      ? fg
                       : (isDark ? AppColors.slate300 : AppColors.slate500),
                 ),
               ),
@@ -324,6 +458,10 @@ class _ReplayTile extends StatelessWidget {
   final String? videoUrl;
   final bool isDark;
   final VoidCallback? onTap;
+  final VoidCallback onLike;
+  final VoidCallback onFavorite;
+  final VoidCallback onShare;
+  final bool busy;
 
   const _ReplayTile({
     required this.clip,
@@ -332,6 +470,10 @@ class _ReplayTile extends StatelessWidget {
     required this.videoUrl,
     required this.isDark,
     this.onTap,
+    required this.onLike,
+    required this.onFavorite,
+    required this.onShare,
+    required this.busy,
   });
 
   bool get _isGoal {
@@ -440,56 +582,70 @@ class _ReplayTile extends StatelessWidget {
                   Positioned(
                     top: 7,
                     right: 7,
-                    child: Text(
-                      '#$index',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: AppColors.onDark70,
-                        fontWeight: FontWeight.w900,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '#$index',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: AppColors.onDark70,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          replayClipFilenameTime(clip) ?? '--:--',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.onDark,
+                            shadows: [
+                              Shadow(color: AppColors.darkApp, blurRadius: 4)
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Positioned(
                     left: 8,
                     right: 8,
                     bottom: 7,
-                    child: Row(
-                      children: [
-                        Icon(
-                          clip.isLiked
-                              ? Icons.favorite
-                              : Icons.favorite_border_rounded,
-                          size: 13,
-                          color: AppColors.onDark70,
-                        ),
-                        if (clip.likeCount > 0) ...[
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _MiniReplayIcon(
+                              icon: clip.isLiked
+                                  ? Icons.favorite
+                                  : Icons.favorite_border_rounded,
+                              label: clip.isLiked ? 'Descurtir' : 'Curtir',
+                              onTap: busy ? null : onLike),
+                          if (clip.likeCount > 0) ...[
+                            const SizedBox(width: 2),
+                            Text('${clip.likeCount}',
+                                style: const TextStyle(
+                                    fontSize: 10, color: AppColors.onDark70)),
+                          ],
                           const SizedBox(width: 2),
-                          Text('${clip.likeCount}',
-                              style: const TextStyle(
-                                  fontSize: 10, color: AppColors.onDark70)),
+                          _MiniReplayIcon(
+                              icon: clip.isFavorited
+                                  ? Icons.bookmark
+                                  : Icons.bookmark_border_rounded,
+                              label: clip.isFavorited
+                                  ? 'Remover favorito'
+                                  : 'Favoritar',
+                              onTap: busy ? null : onFavorite),
+                          const SizedBox(width: 2),
+                          _MiniReplayIcon(
+                              icon: Icons.share_rounded,
+                              label: 'Compartilhar replay',
+                              onTap: onShare),
                         ],
-                        const SizedBox(width: 7),
-                        Icon(
-                          clip.isFavorited
-                              ? Icons.bookmark
-                              : Icons.bookmark_border_rounded,
-                          size: 13,
-                          color: AppColors.onDark70,
-                        ),
-                        const Spacer(),
-                        Text(
-                          _timeLabel(clip),
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.onDark70,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        const _MiniReplayIcon(icon: Icons.link_rounded),
-                        const SizedBox(width: 5),
-                        const _MiniReplayIcon(icon: Icons.download_rounded),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -500,32 +656,38 @@ class _ReplayTile extends StatelessWidget {
       ),
     );
   }
-
-  String _timeLabel(ReplayClip clip) {
-    if (clip.minute != null) return "${clip.minute}'";
-    final date = AppDateUtils.parse(clip.createdAt);
-    if (date == null) return '--:--';
-    return '${date.hour.toString().padLeft(2, '0')}:'
-        '${date.minute.toString().padLeft(2, '0')}:'
-        '${date.second.toString().padLeft(2, '0')}';
-  }
 }
 
 class _MiniReplayIcon extends StatelessWidget {
   final IconData icon;
-  const _MiniReplayIcon({required this.icon});
+  final String label;
+  final VoidCallback? onTap;
+  const _MiniReplayIcon(
+      {required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 18,
-      height: 18,
-      decoration: BoxDecoration(
-        color: AppColors.darkApp.withAlpha(130),
+    return InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(5),
-      ),
-      child: Icon(icon, size: 11, color: AppColors.onDark70),
-    );
+        child: Semantics(
+            button: true,
+            label: label,
+            child: SizedBox(
+              width: 32,
+              height: 32,
+              child: Center(
+                child: Container(
+                  width: 23,
+                  height: 23,
+                  decoration: BoxDecoration(
+                    color: AppColors.darkApp.withAlpha(110),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Icon(icon, size: 14, color: AppColors.onDark70),
+                ),
+              ),
+            )));
   }
 }
 
@@ -732,7 +894,7 @@ class OldReplaysSection extends StatelessWidget {
   });
 
   void _openPlayer(BuildContext context, int index) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
       fullscreenDialog: true,
       builder: (_) => ReplayVideoPlayerPage(
         clips: replays,

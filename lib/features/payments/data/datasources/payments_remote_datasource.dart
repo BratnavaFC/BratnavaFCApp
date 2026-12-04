@@ -88,6 +88,15 @@ class PaymentsRemoteDataSource {
     return _message(res.data);
   }
 
+  Future<String?> createEventCharge(
+      String groupId, String eventId, Map<String, dynamic> dto) async {
+    final res = await _dio.post(
+        '/api/groups/$groupId/payments/events/$eventId/extra-charges',
+        data: dto);
+    _throwIfError(res.data);
+    return _message(res.data);
+  }
+
   Future<String?> cancelExtraCharge(String groupId, String chargeId) async {
     final res =
         await _dio.delete(ApiConstants.extraChargeById(groupId, chargeId));

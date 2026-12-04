@@ -42,6 +42,8 @@ class _PlayerDto {
   final int skillPoints;
   final bool isGoalkeeper;
   final bool isGuest;
+  final bool guestHasGroupAccess;
+  final bool supportsGuestGroupAccess;
   final int status;
   final int? guestStarRating;
   // mensalista ratings
@@ -61,6 +63,8 @@ class _PlayerDto {
     required this.skillPoints,
     required this.isGoalkeeper,
     required this.isGuest,
+    this.guestHasGroupAccess = false,
+    this.supportsGuestGroupAccess = false,
     required this.status,
     this.guestStarRating,
     this.attackRating,
@@ -92,6 +96,8 @@ class _PlayerDto {
       skillPoints: j['skillPoints'] as int? ?? 0,
       isGoalkeeper: j['isGoalkeeper'] as bool? ?? false,
       isGuest: j['isGuest'] as bool? ?? false,
+      guestHasGroupAccess: j['guestHasGroupAccess'] as bool? ?? false,
+      supportsGuestGroupAccess: j.containsKey('guestHasGroupAccess'),
       status: j['status'] as int? ?? 1,
       guestStarRating: j['guestStarRating'] as int?,
       attackRating: j['attackRating'] as int?,
@@ -754,8 +760,7 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
           await _dio.put(ApiConstants.playerOps(player.id), data: dto);
           _reloadGroup();
         },
-        // Remove available for admins on non-guest players with a linked account
-        onRemove: (isAdminHere && !player.isGuest && player.userId != null)
+        onRemove: (isAdminHere && player.userId != null)
             ? () async {
                 await _dio.post(ApiConstants.playerRemoveFromGroup(player.id));
                 _reloadGroup();
@@ -765,18 +770,13 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
     );
   }
 
-  /// Mesma regra do backend: conta é o que importa, convidado não administra nada.
-  /// Uma patota que fica só com convidados está tão abandonada quanto uma vazia.
+  /// A mesma regra do backend considera outras contas vinculadas à patota.
   bool get _souAUltimaConta {
     final meuUserId = ref.read(accountStoreProvider).activeAccount?.userId;
     if (meuUserId == null || _group == null) return false;
 
     return !_group!.players.any(
-      (p) =>
-          p.userId != null &&
-          p.userId!.isNotEmpty &&
-          p.userId != meuUserId &&
-          !p.isGuest,
+      (p) => p.userId != null && p.userId!.isNotEmpty && p.userId != meuUserId,
     );
   }
 
@@ -806,10 +806,7 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
     final canLeave = !_groupLoading &&
         _group != null &&
         ((canConfigure && isCreator) ||
-            (!canConfigure &&
-                _activePlayerId.isNotEmpty &&
-                myPlayer != null &&
-                !myPlayer.isGuest));
+            (!canConfigure && _activePlayerId.isNotEmpty && myPlayer != null));
     return SafeArea(
       bottom: false,
       child: Column(
@@ -2669,7 +2666,7 @@ class _PlayerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isMe = player.id == activePlayerId;
     // Admin edita qualquer um; o mensalista edita o próprio apelido na patota.
-    final canEdit = isAdminHere || (isMe && !player.isGuest);
+    final canEdit = isAdminHere || isMe;
 
     final parts = player.name.trim().split(RegExp(r'\s+'));
     final initials = parts.take(2).map((w) => w[0]).join().toUpperCase();
@@ -3878,9 +3875,8 @@ class _EditPlayerSheet extends StatefulWidget {
 
 class _EditPlayerSheetState extends State<_EditPlayerSheet> {
   late final TextEditingController _nameCtrl;
-  // Classificação estrutural: nasce como convidado ou é definida pelo fluxo
-  // de remoção do mensalista. A edição apenas preserva o valor no DTO.
-  late final bool _isGuest;
+  late bool _isGuest;
+  late bool _guestHasGroupAccess;
   late bool _isActive;
   late bool _isGoalkeeper;
   // mensalista ratings (1–10, null = not set)
@@ -3938,6 +3934,7 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.player.name);
     _isGuest = widget.player.isGuest;
+    _guestHasGroupAccess = widget.player.guestHasGroupAccess;
     _isActive = widget.player.status == 1;
     _isGoalkeeper = widget.player.isGoalkeeper;
     _attackRating = widget.player.attackRating;
@@ -3990,20 +3987,18 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
       final dto = <String, dynamic>{
         'name': name,
         'isGoalkeeper': _isGoalkeeper,
+        'skillPoints': widget.player.skillPoints,
       };
 
       if (widget.isAdmin) {
         dto['status'] = _isActive ? 1 : 2;
         dto['isGuest'] = _isGuest;
+        if (_isGuest) dto['guestHasGroupAccess'] = _guestHasGroupAccess;
+        dto['attackRating'] = _attackRating;
+        dto['defenseRating'] = _defenseRating;
+        dto['overallRating'] = _overallRating;
         if (_isGuest) {
           if (_starRating != null) dto['guestStarRating'] = _starRating;
-        } else {
-          // Enviados mesmo quando `null`. Omitir a chave faria o backend
-          // manter o valor antigo, e aí "Limpar avaliações" não limparia
-          // nada — a nota voltaria no próximo carregamento.
-          dto['attackRating'] = _attackRating;
-          dto['defenseRating'] = _defenseRating;
-          dto['overallRating'] = _overallRating;
         }
         if (widget.section == _EditSection.ratings) {
           dto.addAll(GoalkeeperRatings(
@@ -4120,6 +4115,68 @@ class _EditPlayerSheetState extends State<_EditPlayerSheet> {
                   ],
                   if (widget.isAdmin) ...[
                     if (!isRatings) ...[
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          _Toggle(
+                            value: !_isGuest,
+                            onChanged: _loading ||
+                                    !widget.player.supportsGuestGroupAccess
+                                ? null
+                                : (v) => setState(() {
+                                      _isGuest = !v;
+                                      _guestHasGroupAccess =
+                                          !v && widget.player.userId != null;
+                                    }),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Mensalista',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: isDark
+                                    ? AppColors.lightBorder
+                                    : AppColors.darkBorder,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!widget.player.supportsGuestGroupAccess)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Text(
+                              'A alteração de categoria estará disponível após a atualização do servidor.'),
+                        ),
+                      if (_isGuest && widget.player.userId != null) ...[
+                        const SizedBox(height: 12),
+                        Row(children: [
+                          _Toggle(
+                            value: _guestHasGroupAccess,
+                            onChanged: _loading ||
+                                    !widget.player.supportsGuestGroupAccess
+                                ? null
+                                : (v) =>
+                                    setState(() => _guestHasGroupAccess = v),
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                              child: Text('Permitir acesso à patota')),
+                        ]),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8, top: 6),
+                          child: Text(
+                            'Permite que este convidado acesse a patota com sua conta e interaja nas atividades disponíveis. Ele continua sem cobrança de mensalidade e só pode participar de eventos que aceitam convidados.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? AppColors.lightBorder
+                                  : AppColors.darkBorder,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       Row(
                         children: [

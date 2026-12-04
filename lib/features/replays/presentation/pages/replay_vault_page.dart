@@ -222,7 +222,8 @@ class _ReplayVaultPageState extends ConsumerState<ReplayVaultPage>
                       isAdmin: isAdmin,
                       onTap: () {
                         if (groupId.isEmpty) return;
-                        Navigator.of(context).push(MaterialPageRoute<void>(
+                        Navigator.of(context, rootNavigator: true)
+                            .push(MaterialPageRoute<void>(
                           fullscreenDialog: true,
                           builder: (_) => ReplayVideoPlayerPage(
                             clips: matchClips,

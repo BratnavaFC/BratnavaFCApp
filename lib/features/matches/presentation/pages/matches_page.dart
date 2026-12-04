@@ -8,13 +8,13 @@ import '../../../../core/onboarding/new_group_tour_storage.dart';
 import '../../../../core/location/app_location_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/realtime/realtime_provider.dart';
+import '../../../../core/share/share_links.dart';
 import '../../../../shared/presentation/widgets/app_page_header.dart';
 import '../../../../shared/presentation/widgets/location_picker_fields.dart';
 import '../../../../shared/presentation/widgets/no_active_group_view.dart';
 import '../../../../shared/presentation/widgets/new_group_tour_banner.dart';
 import '../../../auth/domain/entities/account.dart';
 import '../../../auth/presentation/providers/account_store.dart';
-import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../dashboard/presentation/providers/dashboard_provider.dart';
 import '../../../polls/domain/entities/poll_detail.dart';
 import '../../../polls/domain/entities/poll_summary.dart';
@@ -24,7 +24,6 @@ import '../../../polls/presentation/widgets/poll_detail_sheet.dart';
 import '../../domain/entities/match_models.dart';
 import '../../domain/next_match_date.dart';
 import '../providers/match_provider.dart';
-import '../widgets/match_flyer.dart';
 import '../widgets/match_stepper_header.dart';
 import 'step2_aceitacao_page.dart';
 import 'step3_matchmaking_page.dart';
@@ -506,12 +505,7 @@ class _MatchesPageState extends ConsumerState<MatchesPage> {
               onEdit: isAdmin && s.hasMatch ? () => _editCurrentMatch(s) : null,
               onDelete: isAdmin && s.hasMatch ? _confirmDelete : null,
               onShare: s.hasMatch
-                  ? () => showMatchCardDialog(
-                        context: context,
-                        s: s,
-                        groupId: groupId,
-                        dio: ref.read(dioProvider),
-                      )
+                  ? () => shareLink(context, ShareLinks.match(s.matchId!))
                   : null,
               onCreateNew: isAdmin
                   ? () {
@@ -543,12 +537,7 @@ class _MatchesPageState extends ConsumerState<MatchesPage> {
               onEdit: isAdmin && s.hasMatch ? () => _editCurrentMatch(s) : null,
               onDelete: isAdmin && s.hasMatch ? _confirmDelete : null,
               onShare: s.hasMatch
-                  ? () => showMatchCardDialog(
-                        context: context,
-                        s: s,
-                        groupId: groupId,
-                        dio: ref.read(dioProvider),
-                      )
+                  ? () => shareLink(context, ShareLinks.match(s.matchId!))
                   : null,
               onCreateNew: isAdmin
                   ? () {

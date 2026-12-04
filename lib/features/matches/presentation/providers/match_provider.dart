@@ -761,11 +761,31 @@ class MatchNotifier extends StateNotifier<MatchState> {
     }
   }
 
-  Future<bool> publishEvent(String eventType) async {
+  Future<bool> publishEvent(String eventType,
+      {DateTime? eventTime, bool replayOnly = false}) async {
     final matchId = state.matchId;
     if (matchId == null) return false;
     try {
-      await _ds.publishMatchEvent(groupId, matchId, {'type': eventType});
+      final payload = <String, dynamic>{
+        'type': eventType,
+        if (eventTime != null) 'eventTime': eventTime.toUtc().toIso8601String(),
+      };
+      if (replayOnly) {
+        try {
+          await _ds.publishReplayOnly(groupId, matchId, payload);
+        } on DioException catch (error) {
+          final data = error.response?.data;
+          if (error.response?.statusCode != 404 ||
+              (data is Map && data['error'] != null)) {
+            rethrow;
+          }
+          // A API anterior só aceita replay genérico sem somar o placar.
+          await _ds
+              .publishMatchEvent(groupId, matchId, {...payload, 'type': 'Gol'});
+        }
+      } else {
+        await _ds.publishMatchEvent(groupId, matchId, payload);
+      }
       await _loadStepPayload(matchId, state.step);
       return true;
     } catch (e) {

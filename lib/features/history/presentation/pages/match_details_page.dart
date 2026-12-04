@@ -511,6 +511,10 @@ class _DetailsBody extends StatelessWidget {
                   groupId: groupId,
                   accessToken: accessToken,
                   isDark: isDark,
+                  teamAName: data.teamAColor?.name,
+                  teamBName: data.teamBColor?.name,
+                  teamAColor: _hexColor(data.teamAColor?.hexValue),
+                  teamBColor: _hexColor(data.teamBColor?.hexValue),
                 ),
               ],
 

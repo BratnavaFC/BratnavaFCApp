@@ -153,6 +153,9 @@ class ExtraChargePayment {
   final String? paidAt;
   final bool hasProof;
   final String? proofFileName;
+  final bool? eventIncludesPlayer;
+  final int? eventGuestCount;
+  final double? eventUnitAmount;
 
   const ExtraChargePayment({
     required this.playerId,
@@ -166,9 +169,22 @@ class ExtraChargePayment {
     this.paidAt,
     required this.hasProof,
     this.proofFileName,
+    this.eventIncludesPlayer,
+    this.eventGuestCount,
+    this.eventUnitAmount,
   });
 
   bool get isPaid => status == 1;
+  String? get eventBreakdown {
+    if (eventIncludesPlayer == null ||
+        eventGuestCount == null ||
+        eventUnitAmount == null) {
+      return null;
+    }
+    final own = eventIncludesPlayer! ? '1 pessoa' : '0 pessoas';
+    final guests = eventGuestCount!;
+    return '($own + $guests acompanhante${guests == 1 ? '' : 's'}) × R\$ ${eventUnitAmount!.toStringAsFixed(2).replaceAll('.', ',')}';
+  }
 
   factory ExtraChargePayment.fromJson(Map<String, dynamic> j) =>
       ExtraChargePayment(
@@ -183,6 +199,9 @@ class ExtraChargePayment {
         paidAt: j['paidAt'] as String?,
         hasProof: j['hasProof'] as bool? ?? false,
         proofFileName: j['proofFileName'] as String?,
+        eventIncludesPlayer: j['eventIncludesPlayer'] as bool?,
+        eventGuestCount: j['eventGuestCount'] as int?,
+        eventUnitAmount: (j['eventUnitAmount'] as num?)?.toDouble(),
       );
 }
 

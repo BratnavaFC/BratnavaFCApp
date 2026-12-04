@@ -65,6 +65,13 @@ Map<String, dynamic> _json({
     };
 
 void main() {
+  test('identifica bônus sem apresentá-lo como teste gratuito', () {
+    final data = _json()..['trialGranted'] = false;
+    data['paidUntil'] = '2027-06-04T03:00:00Z';
+    final billing = GroupBilling.fromJson(data);
+    expect(billing.hasBonus, isTrue);
+    expect(billing.statusLabel, 'Bônus');
+  });
   group('GroupBilling', () {
     test('lê o plano da API e separa pacotes da loja e simulados', () {
       final b = GroupBilling.fromJson(_json());

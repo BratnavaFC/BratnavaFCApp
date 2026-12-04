@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import '../../../moderation/moderation.dart';
@@ -25,7 +26,11 @@ String get _kSiteUrl => AppConstants.shareUrl;
 /// 1. Direct pre-signed `videoUrl` (Cloudflare R2 — no auth needed).
 /// 2. Authenticated backend stream endpoint.
 String? resolveClipUrl(ReplayClip clip, String groupId, String? accessToken) {
-  if (clip.videoUrl != null && clip.videoUrl!.isNotEmpty) return clip.videoUrl;
+  final videoUrl = clip.videoUrl?.trim();
+  final disabledStorage =
+      Uri.tryParse(videoUrl ?? '')?.host == 'storage-disabled.local';
+  if (videoUrl != null && videoUrl.isNotEmpty && !disabledStorage)
+    return videoUrl;
 
   if (clip.clipId.isNotEmpty) {
     // Sem token não há URL válida. Antes isto montava `?t=` vazio, que a API
@@ -38,7 +43,11 @@ String? resolveClipUrl(ReplayClip clip, String groupId, String? accessToken) {
     if (accessToken == null || accessToken.isEmpty) return null;
 
     final path = ApiConstants.replayStream(groupId, clip.clipId);
-    return '${AppConstants.apiUrl}$path?t=$accessToken';
+    const configuredStreamApi = String.fromEnvironment('REPLAY_STREAM_API_URL');
+    final streamApi = disabledStorage && configuredStreamApi.isNotEmpty
+        ? configuredStreamApi.replaceAll(RegExp(r'/+$'), '')
+        : AppConstants.apiUrl;
+    return '$streamApi$path?t=${Uri.encodeQueryComponent(accessToken)}';
   }
 
   return null;
@@ -52,6 +61,7 @@ class ReplayVideoPlayerPage extends ConsumerStatefulWidget {
   final String groupId;
   final String? accessToken;
   final ValueChanged<ReplayClip>? onClipChanged;
+  final String? teamAName, teamBName;
 
   const ReplayVideoPlayerPage({
     super.key,
@@ -60,6 +70,8 @@ class ReplayVideoPlayerPage extends ConsumerStatefulWidget {
     required this.groupId,
     this.accessToken,
     this.onClipChanged,
+    this.teamAName,
+    this.teamBName,
   });
 
   @override
@@ -71,12 +83,14 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
   late int _index;
   late List<ReplayClip> _clips;
   late VideoPlayerController _ctrl;
+  bool _hasController = false;
 
   bool _initialised = false;
   bool _hasError = false;
   bool _showControls = true;
   bool _isFullscreen = false;
   bool _actionBusy = false;
+  final TransformationController _zoomController = TransformationController();
 
   double _speed = 1.0;
   bool _loop = false;
@@ -105,6 +119,7 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
   @override
   void initState() {
     super.initState();
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     _index = widget.initialIndex;
     _clips = List<ReplayClip>.from(widget.clips);
     _loadPrefs();
@@ -135,21 +150,23 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
       });
       return;
     }
-    _ctrl = VideoPlayerController.networkUrl(Uri.parse(url))
-      ..initialize().then((_) {
-        if (!mounted) return;
-        setState(() => _initialised = true);
-        _ctrl
-          ..setPlaybackSpeed(_speed)
-          ..setLooping(_loop)
-          ..play()
-          // Listener enxuto: só cuida do auto-avanço; a UI que depende do
-          // tempo é reconstruída via ValueListenableBuilder (sem rebuild global).
-          ..addListener(_onEnd);
-      }).catchError((_) {
-        if (!mounted) return;
-        setState(() => _hasError = true);
-      });
+    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    _ctrl = controller;
+    _hasController = true;
+    controller.initialize().then((_) {
+      if (!mounted || !identical(_ctrl, controller)) return;
+      setState(() => _initialised = true);
+      controller
+        ..setPlaybackSpeed(_speed)
+        ..setLooping(_loop)
+        ..play()
+        // Listener enxuto: só cuida do auto-avanço; a UI que depende do
+        // tempo é reconstruída via ValueListenableBuilder (sem rebuild global).
+        ..addListener(_onEnd);
+    }).catchError((_) {
+      if (!mounted || !identical(_ctrl, controller)) return;
+      setState(() => _hasError = true);
+    });
   }
 
   void _onEnd() {
@@ -166,15 +183,19 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
   }
 
   void _goTo(int index) {
-    _ctrl
-      ..removeListener(_onEnd)
-      ..pause()
-      ..dispose();
+    if (_hasController) {
+      _ctrl
+        ..removeListener(_onEnd)
+        ..pause()
+        ..dispose();
+      _hasController = false;
+    }
     setState(() {
       _index = index;
       _initialised = false;
       _hasError = false;
     });
+    _zoomController.value = Matrix4.identity();
     _initController();
   }
 
@@ -182,9 +203,12 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
   void dispose() {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    _ctrl
-      ..removeListener(_onEnd)
-      ..dispose();
+    if (_hasController) {
+      _ctrl
+        ..removeListener(_onEnd)
+        ..dispose();
+    }
+    _zoomController.dispose();
     super.dispose();
   }
 
@@ -216,7 +240,9 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
   // ── Playback controls ─────────────────────────────────────────────────────
 
   void _toggleFullscreen() {
-    if (_isFullscreen) {
+    final landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    if (_isFullscreen || landscape) {
       SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     } else {
@@ -226,7 +252,7 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
       ]);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
-    setState(() => _isFullscreen = !_isFullscreen);
+    setState(() => _isFullscreen = !(_isFullscreen || landscape));
   }
 
   void _seek(Duration delta) {
@@ -243,6 +269,7 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
     if (_actionBusy || _clip.clipId.isEmpty) return;
     final ds = ref.read(replaysDsProvider);
     final prev = _clip;
+    final clipId = prev.clipId;
     setState(() {
       _actionBusy = true;
       _clips[_index] = _clip.copyWith(
@@ -252,22 +279,28 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
       widget.onClipChanged?.call(_clips[_index]);
     });
     try {
-      final result = await ds.toggleLike(widget.groupId, _clip.clipId);
+      final result = await ds.toggleLike(widget.groupId, clipId);
       if (mounted) {
+        final index = _clips.indexWhere((clip) => clip.clipId == clipId);
+        if (index < 0) return;
         setState(() {
-          _clips[_index] = _clips[_index].copyWith(
+          _clips[index] = _clips[index].copyWith(
             isLiked: result.isLiked,
             likeCount: result.likeCount,
           );
-          widget.onClipChanged?.call(_clips[_index]);
+          widget.onClipChanged?.call(_clips[index]);
         });
       }
     } catch (_) {
       if (mounted) {
+        final index = _clips.indexWhere((clip) => clip.clipId == clipId);
+        if (index < 0) return;
         setState(() {
-          _clips[_index] = prev;
-          widget.onClipChanged?.call(_clips[_index]);
+          _clips[index] = prev;
+          widget.onClipChanged?.call(_clips[index]);
         });
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Não foi possível atualizar a curtida.')));
       }
     } finally {
       if (mounted) setState(() => _actionBusy = false);
@@ -278,25 +311,32 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
     if (_actionBusy || _clip.clipId.isEmpty) return;
     final ds = ref.read(replaysDsProvider);
     final prev = _clip;
+    final clipId = prev.clipId;
     setState(() {
       _actionBusy = true;
       _clips[_index] = _clip.copyWith(isFavorited: !_clip.isFavorited);
       widget.onClipChanged?.call(_clips[_index]);
     });
     try {
-      final isFav = await ds.toggleFavorite(widget.groupId, _clip.clipId);
+      final isFav = await ds.toggleFavorite(widget.groupId, clipId);
       if (mounted) {
+        final index = _clips.indexWhere((clip) => clip.clipId == clipId);
+        if (index < 0) return;
         setState(() {
-          _clips[_index] = _clips[_index].copyWith(isFavorited: isFav);
-          widget.onClipChanged?.call(_clips[_index]);
+          _clips[index] = _clips[index].copyWith(isFavorited: isFav);
+          widget.onClipChanged?.call(_clips[index]);
         });
       }
     } catch (_) {
       if (mounted) {
+        final index = _clips.indexWhere((clip) => clip.clipId == clipId);
+        if (index < 0) return;
         setState(() {
-          _clips[_index] = prev;
-          widget.onClipChanged?.call(_clips[_index]);
+          _clips[index] = prev;
+          widget.onClipChanged?.call(_clips[index]);
         });
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Não foi possível atualizar o favorito.')));
       }
     } finally {
       if (mounted) setState(() => _actionBusy = false);
@@ -319,16 +359,16 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
   }
 
   void _copyUrl() {
-    Clipboard.setData(ClipboardData(text: _publicClipUrl));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Link do site copiado!')),
-    );
+    Share.share(_publicClipUrl);
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
+    final landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final immersive = _isFullscreen || landscape;
     return Scaffold(
       backgroundColor: AppColors.darkApp,
       body: Container(
@@ -344,11 +384,13 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
           ),
         ),
         child: Column(children: [
-          if (!_isFullscreen)
+          if (!immersive)
             SafeArea(
               bottom: false,
               child: _TopBar(
                 clip: _clip,
+                teamAName: widget.teamAName,
+                teamBName: widget.teamBName,
                 index: _index,
                 total: _clips.length,
                 onBack: () => Navigator.pop(context),
@@ -357,22 +399,22 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
           Expanded(
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                _isFullscreen ? 0 : 14,
-                _isFullscreen ? 0 : 10,
-                _isFullscreen ? 0 : 14,
-                _isFullscreen ? 0 : 8,
+                immersive ? 0 : 14,
+                immersive ? 0 : 10,
+                immersive ? 0 : 14,
+                immersive ? 0 : 8,
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(_isFullscreen ? 0 : 24),
+                borderRadius: BorderRadius.circular(immersive ? 0 : 24),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: AppColors.darkApp,
                     border: Border.all(
-                      color: _isFullscreen
+                      color: immersive
                           ? AppColors.transparent
                           : AppColors.onDark.withAlpha(28),
                     ),
-                    boxShadow: _isFullscreen
+                    boxShadow: immersive
                         ? const []
                         : const [
                             BoxShadow(
@@ -388,9 +430,21 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
                       Container(color: AppColors.darkApp),
 
                       if (_initialised)
-                        AspectRatio(
-                          aspectRatio: _ctrl.value.aspectRatio,
-                          child: VideoPlayer(_ctrl),
+                        InteractiveViewer(
+                          transformationController: _zoomController,
+                          minScale: 1,
+                          maxScale: 4,
+                          onInteractionUpdate: (details) {
+                            if (details.pointerCount > 1 && _showControls) {
+                              setState(() => _showControls = false);
+                            }
+                          },
+                          clipBehavior: Clip.hardEdge,
+                          child: Center(
+                              child: AspectRatio(
+                            aspectRatio: _ctrl.value.aspectRatio,
+                            child: VideoPlayer(_ctrl),
+                          )),
                         ),
 
                       if (!_initialised && !_hasError)
@@ -400,6 +454,10 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
                       if (_hasError)
                         _ErrorOverlay(
                           onRetry: () {
+                            if (_hasController) {
+                              _ctrl.dispose();
+                              _hasController = false;
+                            }
                             setState(() {
                               _hasError = false;
                               _initialised = false;
@@ -416,7 +474,7 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
                           builder: (_, v, __) => _ControlsOverlay(
                             isPlaying: v.isPlaying,
                             isBuffering: v.isBuffering,
-                            isFullscreen: _isFullscreen,
+                            isFullscreen: immersive,
                             hasPrev: _hasPrev,
                             hasNext: _hasNext,
                             speed: _speed,
@@ -436,14 +494,29 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
                             onFullscreen: _toggleFullscreen,
                           ),
                         ),
+                      if (_initialised && immersive && _showControls)
+                        Positioned(
+                          top: 12,
+                          right: 12,
+                          child: SafeArea(
+                            child: _FullscreenSocialActions(
+                              clip: _clip,
+                              busy: _actionBusy,
+                              onLike: _toggleLike,
+                              onFavorite: _toggleFavorite,
+                              onShare: _copyUrl,
+                            ),
+                          ),
+                        ),
                     ]),
                   ),
                 ),
               ),
             ),
           ),
-          if (_initialised) _ProgressBar(ctrl: _ctrl, fmt: _fmt),
-          if (!_isFullscreen)
+          if (_initialised && (!immersive || _showControls))
+            _ProgressBar(ctrl: _ctrl, fmt: _fmt),
+          if (!immersive)
             SafeArea(
               top: false,
               child: _SocialDock(
@@ -467,16 +540,82 @@ class _ReplayVideoPlayerPageState extends ConsumerState<ReplayVideoPlayerPage> {
   }
 }
 
+class _FullscreenSocialActions extends StatelessWidget {
+  const _FullscreenSocialActions({
+    required this.clip,
+    required this.busy,
+    required this.onLike,
+    required this.onFavorite,
+    required this.onShare,
+  });
+
+  final ReplayClip clip;
+  final bool busy;
+  final VoidCallback onLike;
+  final VoidCallback onFavorite;
+  final VoidCallback onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button({
+      required String label,
+      required IconData icon,
+      required VoidCallback? onPressed,
+      Color color = AppColors.onDark,
+    }) =>
+        IconButton(
+          tooltip: label,
+          onPressed: onPressed,
+          icon: Icon(icon),
+          style: IconButton.styleFrom(
+            foregroundColor: color,
+            backgroundColor: AppColors.shadow67,
+            disabledForegroundColor: AppColors.onDark60,
+            side: BorderSide.none,
+            shape: const CircleBorder(),
+          ),
+        );
+
+    final available = clip.clipId.isNotEmpty;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      button(
+        label: clip.isLiked ? 'Descurtir' : 'Curtir',
+        icon: clip.isLiked
+            ? Icons.favorite_rounded
+            : Icons.favorite_border_rounded,
+        color: clip.isLiked ? AppColors.prototypeDanger : AppColors.onDark,
+        onPressed: available && !busy ? onLike : null,
+      ),
+      button(
+        label: clip.isFavorited ? 'Remover dos favoritos' : 'Favoritar',
+        icon: clip.isFavorited
+            ? Icons.bookmark_rounded
+            : Icons.bookmark_border_rounded,
+        color: clip.isFavorited ? AppColors.warning : AppColors.onDark,
+        onPressed: available && !busy ? onFavorite : null,
+      ),
+      button(
+        label: 'Compartilhar',
+        icon: Icons.ios_share_rounded,
+        onPressed: available ? onShare : null,
+      ),
+    ]);
+  }
+}
+
 // ── Top bar ───────────────────────────────────────────────────────────────────
 
 class _TopBar extends StatelessWidget {
   final ReplayClip clip;
+  final String? teamAName, teamBName;
   final int index;
   final int total;
   final VoidCallback onBack;
 
   const _TopBar({
     required this.clip,
+    this.teamAName,
+    this.teamBName,
     required this.index,
     required this.total,
     required this.onBack,
@@ -484,10 +623,30 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = clip.scorerName?.isNotEmpty == true
-        ? clip.scorerName!
-        : (clip.eventType ?? 'Replay');
-    final type = (clip.eventType ?? 'Replay').toUpperCase();
+    final eventType = (clip.eventType ?? '').toLowerCase();
+    final isGoal = eventType.contains('gol') || eventType.contains('goal');
+    final uniformName = switch (eventType) {
+      'goltimea' => teamAName,
+      'goltimeb' => teamBName,
+      _ => null,
+    };
+    final fallbackLabel = switch (eventType) {
+      'goltimea' => 'Gol do time A',
+      'goltimeb' => 'Gol do time B',
+      'gol' || 'goal' => 'Gol',
+      'jogada' || 'play' => 'Jogada',
+      _ => 'Replay',
+    };
+    final label = clip.scorerName?.trim().isNotEmpty == true
+        ? clip.scorerName!.trim()
+        : (isGoal &&
+                (clip.teamName?.trim().isNotEmpty == true ||
+                    uniformName?.trim().isNotEmpty == true)
+            ? 'Gol · ${clip.teamName?.trim().isNotEmpty == true ? clip.teamName!.trim() : uniformName!.trim()}'
+            : fallbackLabel);
+    final type = isGoal
+        ? 'GOL'
+        : (eventType == 'jogada' || eventType == 'play' ? 'JOGADA' : 'REPLAY');
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -615,13 +774,13 @@ class _SocialDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
       child: Container(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.fromLTRB(6, 5, 6, 6),
         decoration: BoxDecoration(
-          color: AppColors.onDark.withAlpha(24),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: AppColors.onDark.withAlpha(28)),
+          color: AppColors.onDark.withAlpha(14),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.onDark.withAlpha(22)),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Row(children: [
@@ -643,7 +802,7 @@ class _SocialDock extends StatelessWidget {
                 icon: clip.isFavorited
                     ? Icons.bookmark_rounded
                     : Icons.bookmark_border_rounded,
-                label: clip.isFavorited ? 'Salvo' : 'Salvar',
+                label: clip.isFavorited ? 'Favoritado' : 'Favoritar',
                 active: clip.isFavorited,
                 activeColor: AppColors.warning,
                 onTap: busy ? null : onFavorite,
@@ -653,7 +812,7 @@ class _SocialDock extends StatelessWidget {
             Expanded(
               child: _SocialPill(
                 icon: Icons.ios_share_rounded,
-                label: 'Link',
+                label: 'Compartilhar',
                 active: false,
                 activeColor: AppColors.info,
                 onTap: onCopy,
@@ -671,20 +830,21 @@ class _SocialDock extends StatelessWidget {
             ),
           ]),
           if (clip.likeCount > 0) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 2),
             Material(
-              color: AppColors.onDark.withAlpha(16),
-              borderRadius: BorderRadius.circular(18),
+              color: AppColors.transparent,
+              borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 onTap: onShowLikers,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(12),
                 child: Padding(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   child: Row(
                     children: [
-                      _LikerStack(count: clip.likeCount),
-                      const SizedBox(width: 10),
+                      const Icon(Icons.favorite_rounded,
+                          color: AppColors.prototypeDanger, size: 16),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           clip.likeCount == 1
@@ -693,12 +853,12 @@ class _SocialDock extends StatelessWidget {
                           style: const TextStyle(
                             color: AppColors.onDark,
                             fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const Icon(Icons.keyboard_arrow_up_rounded,
+                      const Icon(Icons.chevron_right_rounded,
                           color: AppColors.onDark70, size: 18),
                     ],
                   ),
@@ -733,90 +893,54 @@ class _SocialPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = active ? activeColor : AppColors.onDark70;
     return Material(
-      color:
-          active ? activeColor.withAlpha(32) : AppColors.onDark.withAlpha(18),
-      borderRadius: BorderRadius.circular(18),
+      color: AppColors.transparent,
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, color: color, size: 22),
+            Icon(icon, color: color, size: 20),
             const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                  ),
-                ),
-                if (value != null) ...[
-                  const SizedBox(width: 5),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: color.withAlpha(35),
-                      borderRadius: BorderRadius.circular(999),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
                     ),
-                    child: Text(
-                      value!,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
+                  ),
+                  if (value != null) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: color.withAlpha(35),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        value!,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ]),
         ),
-      ),
-    );
-  }
-}
-
-class _LikerStack extends StatelessWidget {
-  final int count;
-
-  const _LikerStack({required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    final visible = count.clamp(1, 3).toInt();
-    return SizedBox(
-      width: 22.0 + ((visible - 1) * 16),
-      height: 28,
-      child: Stack(
-        children: [
-          for (var i = 0; i < visible; i++)
-            Positioned(
-              left: i * 16,
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: [
-                    AppColors.prototypeDanger,
-                    AppColors.info,
-                    AppColors.info,
-                  ][i],
-                  border: Border.all(color: AppColors.darkApp, width: 2),
-                ),
-                child: const Icon(Icons.favorite_rounded,
-                    size: 13, color: AppColors.onDark),
-              ),
-            ),
-        ],
       ),
     );
   }
@@ -1004,6 +1128,12 @@ class CircleIconButton extends StatelessWidget {
         onPressed: onPressed,
         icon: icon,
         splashRadius: 22,
+        style: IconButton.styleFrom(
+          backgroundColor: AppColors.transparent,
+          foregroundColor: AppColors.onDark,
+          side: BorderSide.none,
+          shape: const CircleBorder(),
+        ),
       ),
     );
   }
@@ -1050,23 +1180,30 @@ class _ControlsOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            AppColors.shadow67,
-            AppColors.transparent,
-            AppColors.transparent,
-            AppColors.shadow67,
-          ],
-          stops: [0.0, 0.25, 0.75, 1.0],
+    return Stack(children: [
+      const Positioned.fill(
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppColors.shadow67,
+                  AppColors.transparent,
+                  AppColors.transparent,
+                  AppColors.shadow67
+                ],
+                stops: [0.0, 0.25, 0.75, 1.0],
+              ),
+            ),
+          ),
         ),
       ),
-      child: Stack(children: [
-        // Transporte central (com quadro a quadro nas pontas internas)
-        Center(
+      // Transporte central (com quadro a quadro nas pontas internas)
+      Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             _CtrlBtn(
                 icon: Icons.skip_previous_rounded,
@@ -1108,42 +1245,42 @@ class _ControlsOverlay extends StatelessWidget {
                 disabled: !hasNext),
           ]),
         ),
-        // Barra inferior: velocidade / câmera lenta + loop
-        Positioned(
-          left: 12,
-          right: 12,
-          bottom: 10,
-          child: Row(children: [
-            Expanded(child: _SpeedBar(speed: speed, onSpeed: onSpeed)),
-            const SizedBox(width: 8),
-            _CtrlBtn(
-              icon: Icons.loop_rounded,
-              size: 20,
-              onTap: onLoop,
-              highlighted: loop,
-            ),
-            const SizedBox(width: 6),
-            _CtrlBtn(
-              icon: isFullscreen
-                  ? Icons.fullscreen_exit_rounded
-                  : Icons.fullscreen_rounded,
-              size: 22,
-              onTap: onFullscreen,
-            ),
-          ]),
-        ),
-        if (isFullscreen)
-          Positioned(
-            top: 16,
-            left: 16,
-            child: _CtrlBtn(
-              icon: Icons.arrow_back_rounded,
-              size: 22,
-              onTap: () => Navigator.pop(context),
-            ),
+      ),
+      // Barra inferior: velocidade / câmera lenta + loop
+      Positioned(
+        left: 12,
+        right: 12,
+        bottom: 10,
+        child: Row(children: [
+          Expanded(child: _SpeedBar(speed: speed, onSpeed: onSpeed)),
+          const SizedBox(width: 8),
+          _CtrlBtn(
+            icon: Icons.loop_rounded,
+            size: 20,
+            onTap: onLoop,
+            highlighted: loop,
           ),
-      ]),
-    );
+          const SizedBox(width: 6),
+          _CtrlBtn(
+            icon: isFullscreen
+                ? Icons.fullscreen_exit_rounded
+                : Icons.fullscreen_rounded,
+            size: 22,
+            onTap: onFullscreen,
+          ),
+        ]),
+      ),
+      if (isFullscreen)
+        Positioned(
+          top: 16,
+          left: 16,
+          child: _CtrlBtn(
+            icon: Icons.arrow_back_rounded,
+            size: 22,
+            onTap: () => Navigator.pop(context),
+          ),
+        ),
+    ]);
   }
 }
 
@@ -1163,28 +1300,33 @@ class _SpeedBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.onDark24),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final s in _kSpeeds)
-          GestureDetector(
-            onTap: () => onSpeed(s),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: speed == s ? AppColors.onDark : AppColors.transparent,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                '${s == s.roundToDouble() ? s.toInt() : s}×',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: speed == s ? AppColors.lightText : AppColors.onDark70,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final s in _kSpeeds)
+            GestureDetector(
+              onTap: () => onSpeed(s),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: speed == s ? AppColors.onDark : AppColors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '${s == s.roundToDouble() ? s.toInt() : s}×',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color:
+                        speed == s ? AppColors.lightText : AppColors.onDark70,
+                  ),
                 ),
               ),
             ),
-          ),
-      ]),
+        ]),
+      ),
     );
   }
 }

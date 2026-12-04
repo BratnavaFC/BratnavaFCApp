@@ -14,6 +14,7 @@ class GroupBilling {
   final String? accessEndsOn;
   final int? daysRemaining;
   final bool trialGranted;
+  final String? paidUntil;
   final bool isReadOnly;
   final bool enforcementEnabled;
   final int graceDays;
@@ -33,6 +34,7 @@ class GroupBilling {
     required this.accessEndsOn,
     required this.daysRemaining,
     required this.trialGranted,
+    this.paidUntil,
     required this.isReadOnly,
     required this.enforcementEnabled,
     required this.graceDays,
@@ -53,6 +55,7 @@ class GroupBilling {
         accessEndsOn: j['accessEndsOn'] as String?,
         daysRemaining: (j['daysRemaining'] as num?)?.toInt(),
         trialGranted: j['trialGranted'] != false,
+        paidUntil: j['paidUntil'] as String?,
         isReadOnly: j['isReadOnly'] == true,
         enforcementEnabled: j['enforcementEnabled'] == true,
         graceDays: (j['graceDays'] as num?)?.toInt() ?? 0,
@@ -74,6 +77,7 @@ class GroupBilling {
 
   bool get isExpired => status == 'expired';
   bool get isGrace => status == 'grace';
+  bool get hasBonus => status == 'trial' && !trialGranted && paidUntil != null;
 
   /// Pacotes da loja do aparelho (sem os simulados).
   List<BillingPackage> get storePackages =>
@@ -85,7 +89,11 @@ class GroupBilling {
   /// "Em teste", "Paga", "Vencida"...
   String get statusLabel => switch (status) {
         'lifetime' => 'Plano vitalício',
-        'trial' => trialGranted ? 'Teste grátis' : 'Sem teste grátis',
+        'trial' => hasBonus
+            ? 'Bônus'
+            : trialGranted
+                ? 'Teste grátis'
+                : 'Sem teste grátis',
         'active' => 'Paga',
         'grace' => 'Vencida (tolerância)',
         _ => 'Vencida',
